@@ -1,5 +1,5 @@
 // Moves data/sources.json forward when a newer F1DB release or Jolpica dump exists.
-// Run daily by .github/workflows/data-update.yml; committing the change triggers a deploy.
+// Run twice a day by .github/workflows/data-update.yml; committing the change triggers a deploy.
 //
 //   node scripts/check-data-updates.mjs
 //
