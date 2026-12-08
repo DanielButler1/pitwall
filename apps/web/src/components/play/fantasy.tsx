@@ -2,8 +2,9 @@
 
 // Fantasy: Through the Eras (/play/fantasy). Draft driver-seasons and a constructor-season
 // from any era under a budget, then lock in to score them against what really happened.
-// Data is a static file (public/data/fantasy.json); prices, rules, scoring, the random-team
-// benchmark and the dream race come from lib/game/fantasy. Teams and best scores live in localStorage.
+// Data is a static file (public/data/fantasy.json); prices, rules, scoring, the best possible
+// team the rating measures against, the random-team benchmark and the dream race come from
+// lib/game/fantasy. Teams and best scores live in localStorage.
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,8 +16,10 @@ import {
 	EMPTY_TEAM,
 	FREE_PLAY,
 	addBlocker,
+	bestScore,
 	driverIneligible,
 	makePool,
+	ofBest,
 	teamIneligible,
 	percentile,
 	randomTeamScores,
@@ -82,6 +85,14 @@ const benchmarks = new Map<string, number[]>();
 const benchmarkFor = (pool: Pool, c: Challenge) => {
 	let b = benchmarks.get(c.id);
 	if (!b) benchmarks.set(c.id, (b = randomTeamScores(pool, c.rules, hash("fantasy-benchmark", c.id), 1500)));
+	return b;
+};
+
+const bests = new Map<string, number>();
+/** The best possible score for a challenge, which the rating is measured against. */
+const bestFor = (pool: Pool, c: Challenge) => {
+	let b = bests.get(c.id);
+	if (b == null) bests.set(c.id, (b = bestScore(pool, c.rules)));
 	return b;
 };
 
@@ -274,7 +285,7 @@ function ChallengeCard({ challenge, pool, mode, best }: { challenge: Challenge; 
 						<div>
 							<div className="text-muted-foreground text-xs">Your best</div>
 							<div className="font-semibold tabular-nums">
-								{num(best.score)} pts <span className="text-muted-foreground font-normal">· {rating(best.pct).label}</span>
+								{num(best.score)} pts <span className="text-muted-foreground font-normal">· {rating(ofBest(best.score, bestFor(pool, challenge))).label}</span>
 							</div>
 						</div>
 					</div>
@@ -773,11 +784,12 @@ function TeamSheet({
 function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: Challenge; team: Team; benchmark: number[] | null }) {
 	const { data } = pool;
 	const result = useMemo(() => scoreTeam(pool, team), [pool, team]);
-	const pct = benchmark ? percentile(benchmark, result.total) : null;
+	const best = useMemo(() => bestFor(pool, challenge), [pool, challenge]);
+	const pct = ofBest(result.total, best);
 	const [open, setOpen] = useState<string | null>(null);
 
 	const share = async () => {
-		const text = shareText(pool, team, result, pct ?? 0, challenge.title + ((challenge as { date?: string }).date ? ` (${(challenge as { date?: string }).date})` : ""));
+		const text = shareText(pool, team, result, pct, challenge.title + ((challenge as { date?: string }).date ? ` (${(challenge as { date?: string }).date})` : ""));
 		try {
 			await navigator.clipboard.writeText(text);
 			toast.success("Result copied to the clipboard");
@@ -835,8 +847,15 @@ function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: 
 		<div id="fantasy-results" className="scroll-mt-20 space-y-6">
 			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
 				<StatCard label="Total" value={`${num(result.total)} pts`} />
-				<StatCard label="Rating" value={pct == null ? "…" : rating(pct).label} />
-				<StatCard label="Beats random teams" value={pct == null ? "…" : `${num(Math.round(pct))}%`} />
+				<StatCard label="Rating" value={rating(pct).label} />
+				<StatCard
+					label="Of the best possible"
+					value={
+						<>
+							{num(Math.round(pct))}% <span className="text-muted-foreground text-sm font-normal">of {num(best)}</span>
+						</>
+					}
+				/>
 				<StatCard label="Spent" value={money(teamCost(pool, team))} />
 			</div>
 			{benchmark && benchmark.length > 0 && <Distribution sorted={benchmark} score={result.total} />}
@@ -980,7 +999,9 @@ function Distribution({ sorted, score }: { sorted: number[]; score: number }) {
 	return (
 		<Card size="sm">
 			<CardHeader>
-				<CardDescription>Your score against {num(sorted.length)} random valid teams under the same rules</CardDescription>
+				<CardDescription>
+					Your score beats {num(Math.round(percentile(sorted, score)))}% of {num(sorted.length)} random valid teams under the same rules
+				</CardDescription>
 			</CardHeader>
 			<CardContent>
 				<div className="flex h-20 items-end gap-px" role="img" aria-label={`Your score of ${num(score)} beats ${num(Math.round(percentile(sorted, score)))}% of random teams`}>

@@ -1,29 +1,31 @@
-// After locking in: the total, rating and share of random teams beaten, the benchmark's
-// distribution, and the breakdown per pick (tap a pick for its races, round by round).
+// After locking in: the total, the rating (how close the team came to the best possible one),
+// the share of random teams beaten and their distribution, and the breakdown per pick (tap a
+// pick for its races, round by round).
 
 import { ChevronDown, ChevronRight, Share2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
-import { percentile, rating, scoreTeam, shareText, teamCost, type Challenge, type Pool, type RaceScore, type Team } from "@pitwall/core/game/fantasy";
+import { ofBest, percentile, rating, scoreTeam, shareText, teamCost, type Challenge, type Pool, type RaceScore, type Team } from "@pitwall/core/game/fantasy";
 import { Flag, Stat, StatGrid } from "@/components/f1";
 import { Button, Icon, Section, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { num } from "@/lib/format";
 import { href, useOpen } from "@/lib/links";
 import { shareResult } from "@/features/play/kit";
-import { money, nationFlag } from "./shared";
+import { bestFor, money, nationFlag } from "./shared";
 
 type PickRow = { id: string; flag: string | undefined; name: string; year: number; sub: string; price: number; points: number; season: number; captain: boolean; races: RaceScore[]; rounds: number; driver: boolean };
 
-export function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: Challenge; team: Team; benchmark: number[] | null }) {
+/** `best` is the best possible score, computed after the screen settles (null until then). */
+export function Results({ pool, challenge, team, benchmark, best }: { pool: Pool; challenge: Challenge; team: Team; benchmark: number[] | null; best: number | null }) {
 	const { data } = pool;
 	const result = useMemo(() => scoreTeam(pool, team), [pool, team]);
-	const pct = benchmark ? percentile(benchmark, result.total) : null;
+	const pct = best == null ? null : ofBest(result.total, best);
 	const [open, setOpen] = useState<string | null>(null);
 
 	const share = () => {
 		const date = (challenge as { date?: string }).date;
-		void shareResult(shareText(pool, team, result, pct ?? 0, challenge.title + (date ? ` (${date})` : "")));
+		void shareResult(shareText(pool, team, result, pct ?? ofBest(result.total, bestFor(pool, challenge)), challenge.title + (date ? ` (${date})` : "")));
 	};
 
 	const rows: PickRow[] = [
@@ -66,7 +68,7 @@ export function Results({ pool, challenge, team, benchmark }: { pool: Pool; chal
 			<StatGrid>
 				<Stat label="Total" value={`${num(result.total)} pts`} />
 				<Stat label="Rating" value={pct == null ? "…" : rating(pct).label} />
-				<Stat label="Beats random teams" value={pct == null ? "…" : `${num(Math.round(pct))}%`} />
+				<Stat label={best == null ? "Of the best possible" : `Of the best possible (${num(best)})`} value={pct == null ? "…" : `${num(Math.round(pct))}%`} />
 				<Stat label="Spent" value={money(teamCost(pool, team))} />
 			</StatGrid>
 			{benchmark && benchmark.length > 0 ? <Distribution sorted={benchmark} score={result.total} /> : null}
@@ -167,7 +169,7 @@ function Distribution({ sorted, score }: { sorted: number[]; score: number }) {
 	const max = Math.max(...counts);
 	const at = Math.min(bins - 1, Math.max(0, Math.floor((score - lo) / width)));
 	return (
-		<Section title="Against random teams" description={`Your score against ${num(sorted.length)} random valid teams under the same rules`}>
+		<Section title="Against random teams" description={`Your score beats ${num(Math.round(percentile(sorted, score)))}% of ${num(sorted.length)} random valid teams under the same rules`}>
 			<View className="px-4">
 				<View className="mt-2 h-20 flex-row items-end gap-px" accessible accessibilityLabel={`Your score of ${num(score)} beats ${num(Math.round(percentile(sorted, score)))}% of random teams`}>
 					{counts.map((c, i) => (
