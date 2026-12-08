@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hydrate, indexData } from "../f1/dataset.ts";
-import { buildFantasyData, makePool, quickScore, scoringFor, teamCost, teamIssues } from "./fantasy.ts";
+import { buildFantasyData, driverIneligible, makePool, quickScore, scoringFor, teamCost, teamIneligible, teamIssues } from "./fantasy.ts";
 import {
 	bestCaptain,
 	dailyDraft,
@@ -16,6 +16,7 @@ import {
 	playRivals,
 	practiceDraft,
 	rivalPick,
+	settle,
 	teamOf,
 	type DraftState,
 } from "./fantasy-draft.ts";
@@ -76,6 +77,46 @@ test("a full draft: every team complete, legal and distinct, and it replays exac
 			}
 			assert.deepEqual(play(newDraft(setup, pool)), done, "rivals are deterministic");
 		}
+});
+
+test("nobody is left without a legal pick, careless or careful", () => {
+	const pricey = (state: DraftState) => [...data.ds, ...data.cs].filter((s) => !pickBlocker(state, pool, 0, s.id)).sort((a, b) => b.p - a.p)[0].id;
+	for (let seed = 1000; seed < 1012; seed++)
+		for (const pick of [humanPick, pricey]) {
+			let s = newDraft(practiceDraft(data, seed, 1), pool);
+			while (!isOver(s)) s = onTheClock(s) === 0 ? makePick(s, pool, pick(s)) : playRivals(s, pool);
+			assert.deepEqual(s.picks.filter((p) => !p.id), [], `practice ${seed}: a seat had to pass`);
+		}
+});
+
+test("a seat the board leaves nothing to pick passes, rather than stalling the draft", () => {
+	// one season, so only a handful of constructors
+	const base = practiceDraft(data, 3, 3);
+	const setup = { ...base, seat: 0, challenge: { ...base.challenge, rules: { budget: 100, drivers: 5, constraints: [{ kind: "years" as const, from: 1960, to: 1960 }] } } };
+	const rules = setup.challenge.rules;
+	const ds = data.ds.filter((s) => !driverIneligible(s, rules)).sort((a, b) => a.p - b.p);
+	const cs = data.cs.filter((s) => !teamIneligible(s, rules)).sort((a, b) => a.p - b.p);
+	// you hold four drivers that leave just enough for the cheapest constructor beside one cheap driver;
+	// the rivals have taken every constructor that fits
+	const held: typeof ds = [];
+	const room = () => rules.budget - held.reduce((a, s) => a + s.p, 0) - (rules.drivers - held.length) * ds[0].p - cs[0].p;
+	while (held.length < rules.drivers - 1) {
+		const fits = ds.filter((s) => !held.some((h) => h.d === s.d) && s.p - ds[0].p <= room());
+		held.push(fits[fits.length - 1]);
+	}
+	const left = rules.budget - held.reduce((a, s) => a + s.p, 0) - ds[0].p;
+	const affordable = cs.filter((c) => c.p <= left);
+	const order = pickOrder(setup);
+	assert.ok(affordable.length < cs.length && held.length + affordable.length < order.length, `${affordable.length} of ${cs.length} constructors fit`);
+	const picks = [...held.map((s) => ({ seat: 0, id: s.id })), ...affordable.map((c, i) => ({ seat: 1 + (i % 3), id: c.id }))];
+	// line the clock up so it's your turn next
+	while (picks.length < order.length && order[picks.length] !== 0) picks.push({ seat: 1, id: "" });
+	assert.equal(order[picks.length], 0, "your turn comes round");
+	const stuck: DraftState = { setup, picks, captain: null };
+	const settled = settle(stuck, pool);
+	const yourTurn = onTheClock(settled) === 0;
+	const canMove = [...data.ds, ...data.cs].some((s) => !pickBlocker(settled, pool, 0, s.id));
+	assert.ok(!yourTurn || canMove, "you're on the clock with nothing you're allowed to pick");
 });
 
 test("taken seasons are blocked, and rivals only make legal picks", () => {
