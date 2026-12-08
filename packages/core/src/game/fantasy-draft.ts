@@ -167,11 +167,11 @@ function boardPrices(state: DraftState, pool: Pool) {
 
 /** Does `seat` have any legal pick left? */
 function canPick(state: DraftState, pool: Pool, seat: number): boolean {
-	const taken = takenBy(state);
+	// the same test a pick has to pass (board included), so a seat with nothing allowed is passed, not left on the clock
 	const team = teamOf(state, seat, pool);
 	const rules = state.setup.challenge.rules;
-	if (team.drivers.length < rules.drivers && pool.data.ds.some((s) => !taken.has(s.id) && !addBlocker(pool, team, rules, s))) return true;
-	if (!team.constructor && pool.data.cs.some((s) => !taken.has(s.id) && !teamAddBlocker(pool, team, rules, s))) return true;
+	if (team.drivers.length < rules.drivers && pool.data.ds.some((s) => !pickBlocker(state, pool, seat, s.id))) return true;
+	if (!team.constructor && pool.data.cs.some((s) => !pickBlocker(state, pool, seat, s.id))) return true;
 	return false;
 }
 
