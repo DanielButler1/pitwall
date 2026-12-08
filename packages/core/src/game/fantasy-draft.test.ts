@@ -53,6 +53,8 @@ test("the daily draft is the same all day, and has no rules a shared pool can't 
 	assert.deepEqual(a, dailyDraft(data, "2026-12-08", 3));
 	assert.notDeepEqual(a.challenge.rules, dailyDraft(data, "2026-12-09", 3).challenge.rules);
 	assert.equal(a.id, "draft2-2026-12-08-3");
+	// a practice draft's 1- and 3-rival versions are saved apart
+	assert.notEqual(practiceDraft(data, 7, 1).id, practiceDraft(data, 7, 3).id);
 	for (let i = 1; i <= 40; i++) {
 		const setup = practiceDraft(data, i, 3);
 		assert.ok(!setup.challenge.rules.constraints.some((c) => c.kind === "decades" || c.kind === "nation"), setup.id);

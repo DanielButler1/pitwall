@@ -40,7 +40,7 @@ export const RIVALS = [
 ] as const;
 
 export type DraftSetup = {
-	/** `draft2-<date>-<rivals>` for the daily draft, `practice-<seed>` otherwise. */
+	/** `draft2-<date>-<rivals>` for the daily draft, `practice-<seed>-<rivals>` otherwise. */
 	id: string;
 	challenge: Omit<Challenge, "id">;
 	rivals: 1 | 3;
@@ -69,7 +69,8 @@ export function dailyDraft(data: FantasyData, date: string, rivals: 1 | 3): Draf
 export function practiceDraft(data: FantasyData, seed: number, rivals: 1 | 3): DraftSetup {
 	const rand = rng(hash("fantasy-practice-draft", seed));
 	const challenge = drawChallenge(data, rand, { teams: rivals + 1 });
-	return { id: `practice-${seed}`, challenge, rivals, seat: Math.floor(rand() * (rivals + 1)), seed };
+	// the rival count is part of the id, so 1- and 3-rival drafts of one seed are saved apart
+	return { id: `practice-${seed}-${rivals}`, challenge, rivals, seat: Math.floor(rand() * (rivals + 1)), seed };
 }
 
 export const newDraft = (setup: DraftSetup, pool: Pool): DraftState => settle({ setup, picks: [], captain: null }, pool);
@@ -188,60 +189,79 @@ export function rivalPick(state: DraftState, pool: Pool): string | null {
 		list.push({ s, w: Math.round(s.p * 2), v: value(s) });
 		groups.set(s.d, list);
 	}
-	// best value of k more drivers costing at most c, without (0) or with (1) its captain among them
 	const NEG = -1e9;
 	const at = (k: number, c: number, cap: number) => (k * (B + 1) + c) * 2 + cap;
-	const dp = new Float64Array((K + 1) * (B + 1) * 2).fill(NEG);
-	dp[at(0, 0, 0)] = 0;
-	for (const list of groups.values())
-		for (let k = K - 1; k >= 0; k--)
-			for (const it of list)
-				for (let c = 0; c + it.w <= B; c++) {
-					const plain = dp[at(k, c, 0)];
-					const capped = dp[at(k, c, 1)];
-					const to = at(k + 1, c + it.w, 0);
-					if (plain > NEG) {
-						if (plain + it.v > dp[to]) dp[to] = plain + it.v;
-						if (plain + captainValue(it.v) > dp[to + 1]) dp[to + 1] = plain + captainValue(it.v);
+	/** Best value of k more drivers costing at most c, without (0) or with (1) its captain among them; leaving out `except`'s seasons. */
+	const plan = (except?: string) => {
+		const dp = new Float64Array((K + 1) * (B + 1) * 2).fill(NEG);
+		dp[at(0, 0, 0)] = 0;
+		for (const [d, list] of groups) {
+			if (d === except) continue;
+			for (let k = K - 1; k >= 0; k--)
+				for (const it of list)
+					for (let c = 0; c + it.w <= B; c++) {
+						const plain = dp[at(k, c, 0)];
+						const capped = dp[at(k, c, 1)];
+						const to = at(k + 1, c + it.w, 0);
+						if (plain > NEG) {
+							if (plain + it.v > dp[to]) dp[to] = plain + it.v;
+							if (plain + captainValue(it.v) > dp[to + 1]) dp[to + 1] = plain + captainValue(it.v);
+						}
+						if (capped > NEG && capped + it.v > dp[to + 1]) dp[to + 1] = capped + it.v;
 					}
-					if (capped > NEG && capped + it.v > dp[to + 1]) dp[to + 1] = capped + it.v;
-				}
+		}
+		return dp;
+	};
 	// best k drivers within c, captain or not (a team that already has drivers may already hold the best captain)
 	const hasCaptainAlready = team.drivers.length > 0;
-	const lineup = (k: number, cap: number) => {
+	const lineup = (dp: Float64Array, k: number, cap: number) => {
 		const out = new Float64Array(B + 1).fill(NEG);
 		for (let c = 0; c <= B; c++) out[c] = Math.max(c ? out[c - 1] : NEG, dp[at(k, c, cap)], hasCaptainAlready || k === 0 ? dp[at(k, c, 0)] : NEG);
 		return out;
 	};
 	const constructors = needTeam ? data.cs.filter((s) => !taken.has(s.id) && !teamIneligible(s, rules)).map((s) => ({ s, w: Math.round(s.p * 2), v: value(s) * sc.team })) : [];
 	/** Best completion of k drivers (and the constructor if still needed) within c. */
-	const rest = (k: number, cap: number) => {
-		const l = lineup(k, cap);
+	const rest = (dp: Float64Array, k: number, cap: number) => {
+		const l = lineup(dp, k, cap);
 		if (!needTeam) return l;
 		const out = new Float64Array(B + 1).fill(NEG);
 		for (const t of constructors) for (let c = t.w; c <= B; c++) if (l[c - t.w] > NEG) out[c] = Math.max(out[c], l[c - t.w] + t.v);
 		for (let c = 1; c <= B; c++) out[c] = Math.max(out[c], out[c - 1]);
 		return out;
 	};
+	/** A driver pick's value with the best completion, as squad driver or captain. */
+	const withRest = (it: { w: number; v: number }, after: Float64Array, afterNoCap: Float64Array) => Math.max(it.v + after[B - it.w], captainValue(it.v) + afterNoCap[B - it.w]);
 
 	let best: { id: string; total: number } | null = null;
 	const consider = (id: string, total: number) => {
 		if (total > NEG / 2 && (!best || total > best.total)) best = { id, total };
 	};
-	if (K > 0) {
-		const after = rest(K - 1, 1);
-		const afterNoCap = rest(K - 1, 0);
-		for (const list of groups.values())
-			for (const it of list) {
-				if (it.w > B) continue;
-				// this pick as a squad driver, or as the captain
-				consider(it.s.id, it.v + after[B - it.w]);
-				consider(it.s.id, captainValue(it.v) + afterNoCap[B - it.w]);
-			}
-	}
+	const all = plan();
 	if (needTeam) {
-		const l = lineup(K, 1);
+		const l = lineup(all, K, 1);
 		for (const t of constructors) if (t.w <= B) consider(t.s.id, t.v + l[B - t.w]);
+	}
+	if (K > 0) {
+		// The shared plan may complete a driver pick with another season of the same driver, so it
+		// overrates the pick: an upper bound. Check the best candidates exactly (planned without their
+		// own driver), best bound first, until no bound left can beat the best exact plan.
+		const after = rest(all, K - 1, 1);
+		const afterNoCap = rest(all, K - 1, 0);
+		const bounds = [...groups.values()]
+			.flat()
+			.filter((it) => it.w <= B)
+			.map((it) => ({ it, bound: withRest(it, after, afterNoCap) }))
+			.sort((a, b) => b.bound - a.bound);
+		const exact = new Map<string, [Float64Array, Float64Array]>();
+		for (const { it, bound } of bounds) {
+			if (best && bound <= (best as { total: number }).total) break;
+			let tables = exact.get(it.s.d);
+			if (!tables) {
+				const without = plan(it.s.d);
+				exact.set(it.s.d, (tables = [rest(without, K - 1, 1), rest(without, K - 1, 0)]));
+			}
+			consider(it.s.id, withRest(it, tables[0], tables[1]));
+		}
 	}
 	// no full team is possible any more: take the cheapest legal pick
 	const choice = best as { id: string } | null;
