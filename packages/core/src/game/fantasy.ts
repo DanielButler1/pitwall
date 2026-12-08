@@ -442,6 +442,12 @@ export type Constraint =
 /** `twist`: a TWISTS id that changes the points table for these rules. */
 export type Rules = { budget: number; drivers: number; constraints: Constraint[]; twist?: string };
 export const FREE_PLAY: Rules = { budget: 100, drivers: 5, constraints: [] };
+/**
+ * Free play's challenge id, which saved best scores are keyed by. It changed ("free" before) with the
+ * captain and places-gained changes, so a best scored under the old table isn't shown or rated against
+ * the new one.
+ */
+export const FREE_PLAY_ID = "free2";
 
 export type Team = { drivers: string[]; constructor: string | null; captain: string | null };
 export const EMPTY_TEAM: Team = { drivers: [], constructor: null, captain: null };
@@ -820,8 +826,10 @@ export function dailyChallenge(data: FantasyData, date: string): Challenge & { d
 	const allExtras = extras(data);
 	for (let attempt = 0; attempt < 50; attempt++) {
 		const era = pick(allEras);
-		// an extra rule on about two days in five; nationality rules only with a wide choice of years
-		const extra = rand() < 0.4 ? pick(allExtras.filter((x) => era.wide || x.constraint.kind !== "nation")) : null;
+		// an extra rule on about two days in five; nationality rules only with a wide choice of years, and never
+		// with one driver per decade (bestScore tracks one of those two rules, not both at once)
+		const nationOk = era.wide && !era.constraints.some((c) => c.kind === "decades");
+		const extra = rand() < 0.4 ? pick(allExtras.filter((x) => nationOk || x.constraint.kind !== "nation")) : null;
 		const budget = extra?.budget ?? pick([70, 80, 90, 100, 100]);
 		const twist = pick(TWISTS);
 		const rules: Rules = { budget, drivers: 5, constraints: [...era.constraints, ...(extra ? [extra.constraint] : [])], twist: twist.id };

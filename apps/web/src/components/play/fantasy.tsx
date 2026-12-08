@@ -15,6 +15,7 @@ import {
 	DREAM_DEFAULTS,
 	EMPTY_TEAM,
 	FREE_PLAY,
+	FREE_PLAY_ID,
 	addBlocker,
 	bestScore,
 	driverIneligible,
@@ -147,7 +148,7 @@ export function FantasyGame() {
 	const challenge: Challenge | null = useMemo(() => {
 		if (!pool || !today) return null;
 		if (mode === "daily") return dailyChallenge(pool.data, today);
-		return { id: "free", title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
+		return { id: FREE_PLAY_ID, title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
 	}, [pool, today, mode]);
 
 	const saveKey = challenge ? (mode === "daily" ? challenge.id : "free") : null;

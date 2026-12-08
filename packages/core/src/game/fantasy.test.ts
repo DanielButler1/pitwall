@@ -204,6 +204,11 @@ test("daily challenge is the same all day, and the days hardly repeat", () => {
 	assert.ok(distinct.size >= DAYS.length - 3, `${distinct.size} of ${DAYS.length}`);
 	for (const t of TWISTS) assert.ok(DAYS.some((c) => c.rules.twist === t.id), t.id);
 	for (const c of DAYS) assert.ok(bestScore(pool, c.rules) > 0, c.id);
+	// bestScore tracks one of these at a time, so a day never has both
+	for (let i = 0; i < 400; i++) {
+		const c = dailyChallenge(data, new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+		assert.ok(!(c.rules.constraints.some((x) => x.kind === "decades") && c.rules.constraints.some((x) => x.kind === "nation")), c.id);
+	}
 });
 
 test("dream race is deterministic and full", () => {

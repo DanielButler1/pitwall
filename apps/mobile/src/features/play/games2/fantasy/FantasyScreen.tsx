@@ -11,6 +11,7 @@ import {
 	dailyChallenge,
 	EMPTY_TEAM,
 	FREE_PLAY,
+	FREE_PLAY_ID,
 	ofBest,
 	percentile,
 	randomTeamScores,
@@ -59,7 +60,7 @@ export function FantasyScreen() {
 	const challenge = useMemo((): Challenge | null => {
 		if (!pool) return null;
 		if (mode === "daily") return dailyChallenge(pool.data, today);
-		return { id: "free", title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
+		return { id: FREE_PLAY_ID, title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
 	}, [pool, today, mode]);
 	const setMode = (m: Mode) => {
 		setModeState(m);
