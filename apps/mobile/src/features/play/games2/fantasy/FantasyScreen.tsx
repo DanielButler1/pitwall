@@ -19,7 +19,6 @@ import {
 	rulesSummary,
 	scoreTeam,
 	scoringFor,
-	scoringRows,
 	teamCost,
 	teamIssues,
 	todayUtc,
@@ -35,10 +34,11 @@ import { num } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { ChoiceToggle, GameError, GameLoading } from "@/features/play/kit";
 import { useFantasyPool } from "../data";
+import { DraftGame } from "./Draft";
 import { DreamRace } from "./Dream";
 import { Picker } from "./Picker";
 import { Results } from "./Results";
-import { bestFor, cachedBest, fantasyStore, money, nationFlag, type Best, type Mode, type Saved } from "./shared";
+import { bestFor, cachedBest, fantasyStore, money, nationFlag, Scoring, type Best, type Mode, type Saved } from "./shared";
 
 const benchmarks = new Map<string, number[]>();
 /** Scores of random valid teams for a challenge, computed once per session. */
@@ -51,26 +51,40 @@ const benchmarkFor = (pool: Pool, c: Challenge) => {
 const MODES = [
 	{ id: "daily" as const, label: "Daily challenge" },
 	{ id: "free" as const, label: "Free play" },
+	{ id: "draft" as const, label: "Draft" },
 ];
 
 export function FantasyScreen() {
 	const { data: pool, error, refetch } = useFantasyPool();
 	const [today] = useState(() => todayUtc());
-	const [mode, setModeState] = useState<Mode>(() => (fantasyStore.read<Mode>("mode", "daily") === "free" ? "free" : "daily"));
+	const [mode, setModeState] = useState<Mode>(() => {
+		const m = fantasyStore.read<Mode>("mode", "daily");
+		return m === "free" || m === "draft" ? m : "daily";
+	});
 	const challenge = useMemo((): Challenge | null => {
 		if (!pool) return null;
-		if (mode === "daily") return dailyChallenge(pool.data, today);
+		if (mode === "daily" || mode === "draft") return dailyChallenge(pool.data, today);
 		return { id: FREE_PLAY_ID, title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
 	}, [pool, today, mode]);
 	const setMode = (m: Mode) => {
 		setModeState(m);
 		fantasyStore.write("mode", m);
 	};
-	const subtitle = challenge && mode === "daily" ? `Daily challenge #${(challenge as Challenge & { number: number }).number}` : mode === "free" ? "Free play" : null;
+	const subtitle = challenge && mode === "daily" ? `Daily challenge #${(challenge as Challenge & { number: number }).number}` : mode === "free" ? "Free play" : mode === "draft" ? "Draft" : null;
 
 	return (
 		<DetailScreen title="Fantasy" subtitle={subtitle}>
-			{pool && challenge ? (
+			{pool && mode === "draft" ? (
+				<ScrollView contentContainerClassName="pb-16" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+					<ReadableWidth>
+						<View className="gap-3 px-4 pt-2">
+							<ChoiceToggle value={mode} options={MODES} onChange={setMode} />
+							<Text variant="muted">Take turns with one or three computer rivals, in snake order, picking from one pool. A season someone takes is gone.</Text>
+						</View>
+						<DraftGame pool={pool} today={today} />
+					</ReadableWidth>
+				</ScrollView>
+			) : pool && challenge ? (
 				<FantasyGame key={challenge.id} pool={pool} challenge={challenge} mode={mode} setMode={setMode} today={today} />
 			) : (
 				<ScrollView>
@@ -346,22 +360,3 @@ function TeamSheet({
 	);
 }
 
-/** The points table for these rules, with the day's twist applied. */
-function Scoring({ rules }: { rules: Rules }) {
-	const rows = scoringRows(scoringFor(rules));
-	return (
-		<Section
-			title="How scoring works"
-			description="Prices blend where a season finished in the championship (its share of the leader's points, wins and podiums) with its fantasy points per race, so bargains exist but take finding. Daily challenges change one rule of the table."
-		>
-			<View className="mt-1">
-				{rows.map(([k, v], i) => (
-					<View key={k} className={cn("gap-0.5 px-4 py-2.5", i < rows.length - 1 && "border-b border-border")}>
-						<Text variant="label">{k}</Text>
-						<Text variant="muted">{v}</Text>
-					</View>
-				))}
-			</View>
-		</Section>
-	);
-}

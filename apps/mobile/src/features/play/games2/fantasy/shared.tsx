@@ -1,18 +1,18 @@
 // Fantasy helpers shared by its parts: money, the saved teams (same keys as the website's
-// localStorage, in the app's store), and the per-round form chips.
+// localStorage, in the app's store), the per-round form chips and "How scoring works".
 
 import { memo } from "react";
 import { View } from "react-native";
 import { gameStore } from "@pitwall/core/game/daily";
-import { bestScore, DNF, DNS, DSQ, NC, type Challenge, type Pool, type Team } from "@pitwall/core/game/fantasy";
-import { Text } from "@/components/ui";
+import { bestScore, DNF, DNS, DSQ, NC, scoringFor, scoringRows, type Challenge, type Pool, type Rules, type Team } from "@pitwall/core/game/fantasy";
+import { Section, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { num } from "@/lib/format";
 
 /** "pitwall-fantasy:…", as the website saves them. */
 export const fantasyStore = gameStore("fantasy");
 
-export type Mode = "daily" | "free";
+export type Mode = "daily" | "free" | "draft";
 export type Saved = { team: Team; locked: boolean };
 export type Best = Record<string, { score: number; pct: number; team: Team; date: string }>;
 
@@ -69,3 +69,23 @@ export const FormLine = memo(function FormLine({ pool, year, finishes }: { pool:
 		</View>
 	);
 });
+
+/** The points table for these rules, with the day's twist applied. */
+export function Scoring({ rules }: { rules: Rules }) {
+	const rows = scoringRows(scoringFor(rules));
+	return (
+		<Section
+			title="How scoring works"
+			description="Prices blend where a season finished in the championship (its share of the leader's points, wins and podiums) with its fantasy points per race, so bargains exist but take finding. Daily challenges change one rule of the table."
+		>
+			<View className="mt-1">
+				{rows.map(([k, v], i) => (
+					<View key={k} className={cn("gap-0.5 px-4 py-2.5", i < rows.length - 1 && "border-b border-border")}>
+						<Text variant="label">{k}</Text>
+						<Text variant="muted">{v}</Text>
+					</View>
+				))}
+			</View>
+		</Section>
+	);
+}
