@@ -1,12 +1,15 @@
 name: Data update
 
-# Once a day, look for a new F1DB release or Jolpica dump. When there is one, bump
+# Twice a day, look for a new F1DB release or Jolpica dump. When there is one, bump
 # data/sources.json, check the site still builds and passes its tests with the new data,
 # and commit the bump; the deployment rebuilds from that commit. No data is stored in git.
+#
+# Twice because GitHub starts scheduled runs hours late and sometimes drops one; a run with
+# nothing new takes about 20 seconds and commits nothing.
 
 on:
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "17 6,18 * * *"
   workflow_dispatch:
 
 permissions:
