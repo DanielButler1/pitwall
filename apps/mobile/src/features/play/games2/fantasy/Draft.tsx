@@ -24,8 +24,11 @@ import {
 	seasonLabel,
 	seatName,
 	teamOf,
+	DEFAULT_LEVEL,
+	LEVELS,
 	type DraftSetup,
 	type DraftState,
+	type Level,
 } from "@pitwall/core/game/fantasy-draft";
 import { Flag } from "@/components/f1";
 import { Badge, Button, Section, Segmented, Text, toast } from "@/components/ui";
@@ -46,6 +49,10 @@ const RIVAL_DELAY = 650;
 export function DraftGame({ pool, today }: { pool: Pool; today: string }) {
 	const [kind, setKind] = useState<Kind>(() => (fantasyStore.read<Kind>("draft-kind", "daily") === "practice" ? "practice" : "daily"));
 	const [rivals, setRivals] = useState<1 | 3>(() => (fantasyStore.read<number>("draft-rivals", 1) === 3 ? 3 : 1));
+	const [level, setLevel] = useState<Level>(() => {
+		const l = fantasyStore.read<string>("draft-level", DEFAULT_LEVEL);
+		return l in LEVELS ? (l as Level) : DEFAULT_LEVEL;
+	});
 	// the practice draft you were on, so leaving and coming back resumes it
 	const [seed, setSeed] = useState(() => fantasyStore.read<number>("draft-practice-seed", 0) || 1 + Math.floor(Math.random() * 1e9));
 	const newPractice = () => {
@@ -53,7 +60,7 @@ export function DraftGame({ pool, today }: { pool: Pool; today: string }) {
 		setSeed(s);
 		fantasyStore.write("draft-practice-seed", s);
 	};
-	const setup: DraftSetup = useMemo(() => (kind === "daily" ? dailyDraft(pool.data, today, rivals) : practiceDraft(pool.data, seed, rivals)), [kind, rivals, seed, pool, today]);
+	const setup: DraftSetup = useMemo(() => (kind === "daily" ? dailyDraft(pool.data, today, rivals, level) : practiceDraft(pool.data, seed, rivals, level)), [kind, rivals, level, seed, pool, today]);
 	const key = `draft:${setup.id}`;
 	const readSaved = () => {
 		const s = fantasyStore.read<Saved | null>(key, null);
@@ -107,6 +114,11 @@ export function DraftGame({ pool, today }: { pool: Pool; today: string }) {
 					setRivals(n);
 					fantasyStore.write("draft-rivals", n);
 				}}
+				level={level}
+				onLevel={(l) => {
+					setLevel(l);
+					fantasyStore.write("draft-level", l);
+				}}
 				onStart={() => {
 					haptic("success");
 					if (kind === "practice") fantasyStore.write("draft-practice-seed", seed);
@@ -127,9 +139,11 @@ function SetupBlock({
 	pool,
 	kind,
 	rivals,
+	level,
 	started,
 	onKind,
 	onRivals,
+	onLevel,
 	onStart,
 	onNewPractice,
 }: {
@@ -137,9 +151,11 @@ function SetupBlock({
 	pool: Pool;
 	kind: Kind;
 	rivals: 1 | 3;
+	level: Level;
 	started: boolean;
 	onKind: (k: Kind) => void;
 	onRivals: (n: 1 | 3) => void;
+	onLevel: (l: Level) => void;
 	onStart: () => void;
 	onNewPractice: () => void;
 }) {
@@ -166,6 +182,8 @@ function SetupBlock({
 					]}
 				/>
 			</View>
+			<Segmented value={level} onChange={onLevel} options={(Object.keys(LEVELS) as Level[]).map((l) => ({ value: l, label: LEVELS[l].label }))} />
+			<Text variant="caption">{LEVELS[level].blurb}</Text>
 			<Text variant="caption">{kind === "daily" ? `Daily draft · ${setup.id.split("-").slice(1, 4).join("-")}` : "Practice draft"}</Text>
 			<Text variant="title">{setup.challenge.title}</Text>
 			<Text variant="muted">{setup.challenge.description}</Text>

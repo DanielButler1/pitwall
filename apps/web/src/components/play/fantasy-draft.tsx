@@ -27,8 +27,11 @@ import {
 	seasonLabel,
 	seatName,
 	teamOf,
+	DEFAULT_LEVEL,
+	LEVELS,
 	type DraftSetup,
 	type DraftState,
+	type Level,
 } from "@pitwall/core/game/fantasy-draft";
 import { cn } from "@/lib/utils";
 import { Flag, num, Section } from "../f1";
@@ -48,12 +51,15 @@ const RIVAL_DELAY = 650;
 export function DraftMode({ pool, today }: { pool: Pool; today: string }) {
 	const [kind, setKind] = useState<Kind>("daily");
 	const [rivals, setRivals] = useState<1 | 3>(1);
+	const [level, setLevel] = useState<Level>(DEFAULT_LEVEL);
 	const [seed, setSeed] = useState(0);
 	const [saved, setSaved] = useState<Saved | null>(null);
 
 	useEffect(() => {
 		setKind(read<Kind>("draft-kind", "daily") === "practice" ? "practice" : "daily");
 		setRivals(read<number>("draft-rivals", 1) === 3 ? 3 : 1);
+		const l = read<string>("draft-level", DEFAULT_LEVEL);
+		setLevel(l in LEVELS ? (l as Level) : DEFAULT_LEVEL);
 		// the practice draft you were on, so a reload resumes it
 		const s = read<number>("draft-practice-seed", 0);
 		if (s) setSeed(s);
@@ -66,7 +72,7 @@ export function DraftMode({ pool, today }: { pool: Pool; today: string }) {
 		write("draft-practice-seed", s);
 	};
 
-	const setup: DraftSetup = useMemo(() => (kind === "daily" ? dailyDraft(pool.data, today, rivals) : practiceDraft(pool.data, seed, rivals)), [kind, rivals, seed, pool, today]);
+	const setup: DraftSetup = useMemo(() => (kind === "daily" ? dailyDraft(pool.data, today, rivals, level) : practiceDraft(pool.data, seed, rivals, level)), [kind, rivals, level, seed, pool, today]);
 	const key = `draft:${setup.id}`;
 
 	// resume a saved draft of this setup
@@ -104,10 +110,26 @@ export function DraftMode({ pool, today }: { pool: Pool; today: string }) {
 		setRivals(n);
 		write("draft-rivals", n);
 	};
+	const chooseLevel = (l: Level) => {
+		setLevel(l);
+		write("draft-level", l);
+	};
 
 	return (
 		<div className="space-y-6">
-			<SetupCard setup={setup} pool={pool} kind={kind} rivals={rivals} started={!!state} onKind={choose} onRivals={chooseRivals} onStart={start} onNewPractice={newPractice} />
+			<SetupCard
+				setup={setup}
+				pool={pool}
+				kind={kind}
+				rivals={rivals}
+				level={level}
+				started={!!state}
+				onKind={choose}
+				onRivals={chooseRivals}
+				onLevel={chooseLevel}
+				onStart={start}
+				onNewPractice={newPractice}
+			/>
 			{state && !isOver(state) && <Board pool={pool} state={state} onPick={(id) => save({ state: makePick(state, pool, id), scored: false })} />}
 			{state && isOver(state) && !saved!.scored && <CaptainPick pool={pool} state={state} onScore={(captain) => save({ state: { ...state, captain }, scored: true })} />}
 			{state && isOver(state) && saved!.scored && <DraftResults pool={pool} state={state} />}
@@ -123,9 +145,11 @@ function SetupCard({
 	pool,
 	kind,
 	rivals,
+	level,
 	started,
 	onKind,
 	onRivals,
+	onLevel,
 	onStart,
 	onNewPractice,
 }: {
@@ -133,9 +157,11 @@ function SetupCard({
 	pool: Pool;
 	kind: Kind;
 	rivals: 1 | 3;
+	level: Level;
 	started: boolean;
 	onKind: (k: Kind) => void;
 	onRivals: (n: 1 | 3) => void;
+	onLevel: (l: Level) => void;
 	onStart: () => void;
 	onNewPractice: () => void;
 }) {
@@ -169,9 +195,19 @@ function SetupCard({
 						<ToggleGroupItem value="1">1 rival</ToggleGroupItem>
 						<ToggleGroupItem value="3">3 rivals</ToggleGroupItem>
 					</ToggleGroup>
+					<ToggleGroup variant="outline" spacing={0} value={level} onValueChange={(v: string) => v && onLevel(v as Level)} aria-label="Difficulty">
+						{(Object.keys(LEVELS) as Level[]).map((l) => (
+							<ToggleGroupItem key={l} value={l}>
+								{LEVELS[l].label}
+							</ToggleGroupItem>
+						))}
+					</ToggleGroup>
 				</div>
 			</CardHeader>
 			<CardContent className="space-y-4">
+				<p className="text-muted-foreground text-sm">
+					<span className="text-foreground font-medium">{LEVELS[level].label}:</span> {LEVELS[level].blurb}
+				</p>
 				<ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
 					{Array.from({ length: rivals + 1 }, (_, seat) => (
 						<li key={seat} className={cn("rounded-xl border px-3 py-2", seat === 0 && "border-primary/40 bg-primary/5")}>

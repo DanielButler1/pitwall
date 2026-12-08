@@ -36,16 +36,35 @@ import { hash, rng } from "../sim/random.ts";
  * gives up; 0 never).
  */
 export const RIVALS = [
-	{ name: "The Strategist", blurb: "Plans every pick, and will take a season just to keep it from you.", error: 0.1, blocks: 1 },
-	{ name: "The Gambler", blurb: "Backs hunches. Sometimes brilliant, sometimes not. Rarely bothers blocking.", error: 0.4, blocks: 0.25 },
-	{ name: "The Purist", blurb: "Knows its history, trusts reputation a little too much, and blocks now and then.", error: 0.22, blocks: 0.6 },
+	{ name: "The Strategist", blurb: "The sharpest judge of a season, and the keenest to block you.", error: 0.1, blocks: 1 },
+	{ name: "The Gambler", blurb: "Backs hunches: sometimes brilliant, sometimes not. Rarely bothers blocking.", error: 0.4, blocks: 0.25 },
+	{ name: "The Purist", blurb: "Knows its history, but trusts reputation a little too much.", error: 0.22, blocks: 0.6 },
 ] as const;
 
+/**
+ * How good the rivals are. `error` scales how far off each rival sees a season's worth (capped at
+ * ±90%), `blocks` how readily it takes a season to keep it from you, and `greedy` the share of picks
+ * made on impulse rather than to a plan: the season worth most to the rival that still leaves a team
+ * it can finish. Hard is the rivals as they are.
+ */
+export const LEVELS = {
+	easy: { label: "Easy", blurb: "Rivals grab whatever looks best right now, misjudge seasons, and never block you.", error: 2.5, blocks: 0, greedy: 1 },
+	normal: { label: "Normal", blurb: "Rivals usually plan ahead, sometimes grab on impulse, and only now and then block you.", error: 1.6, blocks: 0.5, greedy: 0.2 },
+	hard: { label: "Hard", blurb: "Rivals plan every pick, know their seasons, and block you whenever it pays.", error: 1, blocks: 1, greedy: 0 },
+} as const;
+export type Level = keyof typeof LEVELS;
+export const DEFAULT_LEVEL: Level = "normal";
+
 export type DraftSetup = {
-	/** `draft2-<date>-<rivals>` for the daily draft, `practice-<seed>-<rivals>` otherwise. */
+	/**
+	 * `draft2-<date>-<rivals>[-<level>]` for the daily draft, `practice-<seed>-<rivals>[-<level>]` otherwise.
+	 * Hard has no suffix: drafts saved before there were levels were hard.
+	 */
 	id: string;
 	challenge: Omit<Challenge, "id">;
 	rivals: 1 | 3;
+	/** Missing on drafts saved before there were levels: those were hard. */
+	level?: Level;
 	/** Your seat in the first round (0 picks first). */
 	seat: number;
 	seed: number;
@@ -59,21 +78,25 @@ const DAILY_KEY = "draft2";
 export const picksPerTeam = (rules: Rules) => rules.drivers + 1;
 export const seats = (setup: DraftSetup) => setup.rivals + 1;
 
-/** The daily draft: the same rules, seat and rivals for everyone that day. */
-export function dailyDraft(data: FantasyData, date: string, rivals: 1 | 3): DraftSetup {
+const levelSuffix = (level: Level) => (level === "hard" ? "" : `-${level}`);
+
+/** The daily draft: the same rules, seat and rivals for everyone that day (one per rival count and level). */
+export function dailyDraft(data: FantasyData, date: string, rivals: 1 | 3, level: Level = "hard"): DraftSetup {
 	const seed = hash("fantasy-draft", date, rivals);
 	const rand = rng(seed);
 	const challenge = drawChallenge(data, rand, { teams: rivals + 1 });
-	return { id: `${DAILY_KEY}-${date}-${rivals}`, challenge, rivals, seat: Math.floor(rand() * (rivals + 1)), seed };
+	return { id: `${DAILY_KEY}-${date}-${rivals}${levelSuffix(level)}`, challenge, rivals, level, seat: Math.floor(rand() * (rivals + 1)), seed };
 }
 
 /** A practice draft from any seed. */
-export function practiceDraft(data: FantasyData, seed: number, rivals: 1 | 3): DraftSetup {
+export function practiceDraft(data: FantasyData, seed: number, rivals: 1 | 3, level: Level = "hard"): DraftSetup {
 	const rand = rng(hash("fantasy-practice-draft", seed));
 	const challenge = drawChallenge(data, rand, { teams: rivals + 1 });
-	// the rival count is part of the id, so 1- and 3-rival drafts of one seed are saved apart
-	return { id: `practice-${seed}-${rivals}`, challenge, rivals, seat: Math.floor(rand() * (rivals + 1)), seed };
+	// the rival count and level are part of the id, so each version of one seed is saved apart
+	return { id: `practice-${seed}-${rivals}${levelSuffix(level)}`, challenge, rivals, level, seat: Math.floor(rand() * (rivals + 1)), seed };
 }
+
+const levelOf = (setup: DraftSetup) => LEVELS[setup.level ?? "hard"];
 
 export const newDraft = (setup: DraftSetup, pool: Pool): DraftState => settle({ setup, picks: [], captain: null }, pool);
 
@@ -196,7 +219,7 @@ export const picksLeft = (state: DraftState) => pickOrder(state.setup).length - 
 
 /** How rival `seat` values a season: its true score with a fixed error of up to ±`error`. */
 function seenValue(state: DraftState, seat: number, id: string, truth: number): number {
-	const error = RIVALS[seat - 1].error;
+	const error = Math.min(0.9, RIVALS[seat - 1].error * levelOf(state.setup).error);
 	const z = (hash(state.setup.seed, seat, id) % 2001) / 1000 - 1;
 	return truth * (1 + error * z);
 }
@@ -337,6 +360,19 @@ export type RivalMove = { id: string; blocked: boolean };
 export function rivalMove(state: DraftState, pool: Pool): RivalMove | null {
 	const seat = onTheClock(state);
 	if (seat == null || seat === 0) return null;
+	// some picks (all of them on easy) are made on impulse: decided by the seed, so a draft replays exactly
+	const impulse = levelOf(state.setup).greedy;
+	if (impulse >= 1 || (impulse > 0 && (hash(state.setup.seed, "impulse", state.picks.length) % 1000) / 1000 < impulse)) {
+		// no plan: the legal season it values most (a constructor counted at its multiplier)
+		const sc = scoringFor(state.setup.challenge.rules);
+		let best: { id: string; v: number } | null = null;
+		for (const s of [...pool.data.ds, ...pool.data.cs]) {
+			if (pickBlocker(state, pool, seat, s.id)) continue;
+			const v = seenValue(state, seat, s.id, quickScore(pool.data, s, sc)) * ("d" in s ? 1 : sc.team);
+			if (!best || v > best.v) best = { id: s.id, v };
+		}
+		return best ? { id: best.id, blocked: false } : null;
+	}
 	const own = evaluate(state, pool, seat, worthFor(state, seat));
 	if (!own.best || pickBlocker(state, pool, seat, own.best.id)) {
 		// no full team is possible any more: take the cheapest legal pick
@@ -344,7 +380,7 @@ export function rivalMove(state: DraftState, pool: Pool): RivalMove | null {
 		return legal[0] ? { id: legal[0].id, blocked: false } : null;
 	}
 	const mine: RivalMove = { id: own.best.id, blocked: false };
-	const appetite = RIVALS[seat - 1].blocks;
+	const appetite = RIVALS[seat - 1].blocks * levelOf(state.setup).blocks;
 	if (appetite <= 0) return mine;
 	// do you pick before this rival picks again?
 	const order = pickOrder(state.setup);
