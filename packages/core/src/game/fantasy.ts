@@ -1,9 +1,10 @@
 // Fantasy: Through the Eras. Draft driver-seasons and a constructor-season from any
 // era under a budget; each pick is scored by replaying its real season with one
 // fantasy points table for every era, averaged per race so 7-race and 24-race
-// seasons compare. Prices come from how a season ranked (title position, points
-// share, wins, podiums), not from fantasy points, so finding underpriced seasons is
-// the game. `buildFantasyData` runs once in scripts/build-client-data.ts and writes
+// seasons compare. Prices blend how a season ranked (title position, points share,
+// wins, podiums) with its fantasy points per race, so bargains exist but take finding.
+// Each day's challenge mixes an era, a budget, sometimes an extra rule and a scoring
+// twist, so its best team is new every day. `buildFantasyData` runs once in scripts/build-client-data.ts and writes
 // public/data/fantasy.json; everything else here runs in the browser on that file.
 
 import type { Db, Race, Result } from "../f1/dataset.ts";
@@ -118,9 +119,21 @@ export function seasonValue(o: { share: number; pos: number | null; winRate: num
 	return v * (0.35 + 0.65 * Math.min(1, o.part));
 }
 
+/**
+ * How much of a price comes from the season's fantasy points per race (default table)
+ * rather than its standing. Standing alone left reliable midfield finishers at the
+ * minimum price while they scored like front-runners.
+ */
+export const FANTASY_WEIGHT = 0.5;
+/** Fantasy points per race that count as the top of the price range (dominant seasons reach about this). */
+const TOP_PER_RACE = { driver: 30, team: 45 };
+/** A season's price value (0..1): its standing blended with its fantasy points per race. */
+export const priceValue = (standing: number, perRace: number, top: number) => (1 - FANTASY_WEIGHT) * standing + FANTASY_WEIGHT * Math.min(1, Math.max(0, perRace / top));
+
 export const DRIVER_PRICE = { min: 4, max: 35 };
-export const TEAM_PRICE = { min: 3, max: 30 };
+export const TEAM_PRICE = { min: 3, max: 40 };
 const priceOf = (v: number, range: { min: number; max: number }) => half(range.min + (range.max - range.min) * Math.max(0, v) ** 1.25);
+const perRaceOf = (races: RaceScore[], rounds: number) => races.reduce((a, r) => a + r.total, 0) / rounds;
 
 export function buildFantasyData(db: Db, pace?: PaceFn): FantasyData {
 	const nations: FantasyData["nations"] = {};
@@ -215,7 +228,7 @@ export function buildFantasyData(db: Db, pace?: PaceFn): FantasyData {
 				d: driverId,
 				y,
 				t,
-				p: priceOf(v, DRIVER_PRICE),
+				p: priceOf(priceValue(v, perRaceOf(entries.map((e) => scoreDriverRace(e.race)), rounds), TOP_PER_RACE.driver), DRIVER_PRICE),
 				cp,
 				pts: row?.points ?? 0,
 				w,
@@ -240,7 +253,11 @@ export function buildFantasyData(db: Db, pace?: PaceFn): FantasyData {
 			if (list.length < minRaces) continue;
 			const s = teamStats.get(teamId)!;
 			const row = ranked.find((r) => r.id === teamId);
-			const v = seasonValue({ share: (row?.pts ?? 0) / top, pos: row?.pos ?? null, winRate: s.w / rounds, podRate: s.pod / 2 / rounds, part: list.length / rounds });
+			// a team excluded from the standings (McLaren 2007) is priced on its drivers' points, not as a backmarker
+			const excluded = !row?.pos && s.pts > 0;
+			const share = excluded ? s.pts / top : (row?.pts ?? 0) / top;
+			const pos = excluded ? 1 + ranked.filter((r) => r.pts > s.pts).length : (row?.pos ?? null);
+			const v = seasonValue({ share, pos, winRate: s.w / rounds, podRate: s.pod / 2 / rounds, part: list.length / rounds });
 			const c = db.constructors.get(teamId)!;
 			teams[teamId] ??= [c.name, nation(c.country)];
 			const main = [...s.drivers].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => id);
@@ -248,7 +265,8 @@ export function buildFantasyData(db: Db, pace?: PaceFn): FantasyData {
 				const d = db.drivers.get(id)!;
 				drivers[id] ??= [d.name, nation(d.nationality)];
 			}
-			cs.push({ id: `${teamId}@${y}`, t: teamId, y, p: priceOf(v, TEAM_PRICE), cp: row?.pos ?? null, pts: row?.pts ?? s.pts, w: s.w, pod: s.pod, st: list.length, ds: main, car: r1(main[0] ? (pace?.(main[0], teamId, y).car ?? 0) : 0), r: list });
+			const p = priceOf(priceValue(v, perRaceOf(list.map((r) => scoreTeamRace(r)), rounds), TOP_PER_RACE.team), TEAM_PRICE);
+			cs.push({ id: `${teamId}@${y}`, t: teamId, y, p, cp: row?.pos ?? null, pts: row?.pts ?? s.pts, w: s.w, pod: s.pod, st: list.length, ds: main, car: r1(main[0] ? (pace?.(main[0], teamId, y).car ?? 0) : 0), r: list });
 		}
 	}
 	return { v: 1, from: years[0], to: years[years.length - 1], nations, drivers, teams, races, ds, cs };
@@ -302,29 +320,50 @@ export const unpackFantasy = (file: FantasyFile): FantasyData => ({
 /* --------------------------------------------------------------- scoring --- */
 
 export const FINISH_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
-export const FANTASY = { pole: 5, fastestLap: 3, topCar: 3, gainCap: 10, lossCap: 5, dnf: -10, dsq: -15, perSeason: 20 } as const;
+/** Season score = average points per race × this, so every era is on one scale. */
+export const PER_SEASON = 20;
+
+/** The points table. A daily twist changes one part of it (see TWISTS). */
+export type Scoring = {
+	pole: number;
+	fastestLap: number;
+	/** Best-placed car of its team, when the team ran more than one. */
+	topCar: number;
+	/** Places gained from the grid score +1 each up to `gainCap`, lost ones −1 each down to −`lossCap`. */
+	gainCap: number;
+	lossCap: number;
+	dnf: number;
+	dsq: number;
+	/** On top of the 25 for a win. */
+	win: number;
+	/** The captain's multiplier. */
+	captain: number;
+	/** The constructor's multiplier. */
+	team: number;
+};
+export const SCORING: Scoring = { pole: 5, fastestLap: 3, topCar: 3, gainCap: 5, lossCap: 5, dnf: -10, dsq: -15, win: 0, captain: 1.5, team: 1 };
 
 export type RaceScore = { round: number; finish: number; pole: number; fastestLap: number; teammate: number; gained: number; penalty: number; total: number };
 
-const finishPoints = (f: Finish) => (f >= 1 ? (FINISH_POINTS[f - 1] ?? 0) : 0);
-const penaltyFor = (f: Finish) => (f === DNF ? FANTASY.dnf : f === DSQ ? FANTASY.dsq : 0);
+const finishPoints = (f: Finish, sc: Scoring) => (f >= 1 ? (FINISH_POINTS[f - 1] ?? 0) + (f === 1 ? sc.win : 0) : 0);
+const penaltyFor = (f: Finish, sc: Scoring) => (f === DNF ? sc.dnf : f === DSQ ? sc.dsq : 0);
 
-export function scoreDriverRace([round, f, grid, flags]: DriverRace): RaceScore {
-	const finish = finishPoints(f);
-	const pole = flags & POLE ? FANTASY.pole : 0;
-	const fastestLap = flags & FASTEST ? FANTASY.fastestLap : 0;
-	const teammate = flags & TEAMMATE && flags & TOP_CAR ? FANTASY.topCar : 0;
-	const gained = f >= 1 && grid > 0 ? Math.max(-FANTASY.lossCap, Math.min(FANTASY.gainCap, grid - f)) : 0;
-	const penalty = penaltyFor(f);
+export function scoreDriverRace([round, f, grid, flags]: DriverRace, sc: Scoring = SCORING): RaceScore {
+	const finish = finishPoints(f, sc);
+	const pole = flags & POLE ? sc.pole : 0;
+	const fastestLap = flags & FASTEST ? sc.fastestLap : 0;
+	const teammate = flags & TEAMMATE && flags & TOP_CAR ? sc.topCar : 0;
+	const gained = f >= 1 && grid > 0 ? Math.max(-sc.lossCap, Math.min(sc.gainCap, grid - f)) : 0;
+	const penalty = penaltyFor(f, sc);
 	return { round, finish, pole, fastestLap, teammate, gained, penalty, total: finish + pole + fastestLap + teammate + gained + penalty };
 }
 
 /** Constructor: both of its best two cars' finishing points and retirements, plus pole and fastest lap. */
-export function scoreTeamRace([round, a, b, flags]: TeamRace): RaceScore {
-	const finish = finishPoints(a) + finishPoints(b);
-	const pole = flags & POLE ? FANTASY.pole : 0;
-	const fastestLap = flags & FASTEST ? FANTASY.fastestLap : 0;
-	const penalty = penaltyFor(a) + penaltyFor(b);
+export function scoreTeamRace([round, a, b, flags]: TeamRace, sc: Scoring = SCORING): RaceScore {
+	const finish = finishPoints(a, sc) + finishPoints(b, sc);
+	const pole = flags & POLE ? sc.pole : 0;
+	const fastestLap = flags & FASTEST ? sc.fastestLap : 0;
+	const penalty = penaltyFor(a, sc) + penaltyFor(b, sc);
 	return { round, finish, pole, fastestLap, teammate: 0, gained: 0, penalty, total: finish + pole + fastestLap + penalty };
 }
 
@@ -333,21 +372,61 @@ export type SeasonScore = { races: RaceScore[]; raw: number; rounds: number; /**
 function seasonScore(data: FantasyData, year: number, races: RaceScore[]): SeasonScore {
 	const rounds = data.races[year]?.length || races.length || 1;
 	const raw = races.reduce((a, r) => a + r.total, 0);
-	return { races, raw, rounds, total: Math.round((raw / rounds) * FANTASY.perSeason) };
+	return { races, raw, rounds, total: Math.round((raw / rounds) * PER_SEASON) };
 }
 
-const scoreCache = new WeakMap<object, number>();
-export function driverScore(data: FantasyData, s: DriverSeason): SeasonScore {
-	return seasonScore(data, s.y, s.r.map(scoreDriverRace));
+export function driverScore(data: FantasyData, s: DriverSeason, sc: Scoring = SCORING): SeasonScore {
+	return seasonScore(data, s.y, s.r.map((r) => scoreDriverRace(r, sc)));
 }
-export function teamScore(data: FantasyData, s: TeamSeason): SeasonScore {
-	return seasonScore(data, s.y, s.r.map(scoreTeamRace));
+export function teamScore(data: FantasyData, s: TeamSeason, sc: Scoring = SCORING): SeasonScore {
+	return seasonScore(data, s.y, s.r.map((r) => scoreTeamRace(r, sc)));
 }
-/** Season total only, memoised (used for thousands of random teams). */
-export function quickScore(data: FantasyData, s: DriverSeason | TeamSeason): number {
-	let v = scoreCache.get(s);
-	if (v == null) scoreCache.set(s, (v = "d" in s ? driverScore(data, s).total : teamScore(data, s).total));
+const scoreCache = new WeakMap<Scoring, WeakMap<object, number>>();
+/** Season total only (before the captain and constructor multipliers), memoised per points table (used for thousands of random teams). */
+export function quickScore(data: FantasyData, s: DriverSeason | TeamSeason, sc: Scoring = SCORING): number {
+	let cache = scoreCache.get(sc);
+	if (!cache) scoreCache.set(sc, (cache = new WeakMap()));
+	let v = cache.get(s);
+	if (v == null) cache.set(s, (v = "d" in s ? driverScore(data, s, sc).total : teamScore(data, s, sc).total));
 	return v;
+}
+
+/** A day's change to the points table. */
+export type Twist = { id: string; title: string; description: string; change: Partial<Scoring> };
+export const TWISTS: Twist[] = [
+	{ id: "qualifying", title: "Qualifying specialists", description: "Pole position is worth +15.", change: { pole: 15 } },
+	{ id: "reliability", title: "To finish first, first you must finish", description: "A retirement costs −25.", change: { dnf: -25 } },
+	{ id: "chargers", title: "Charge through the field", description: "Places gained count up to +15.", change: { gainCap: 15 } },
+	{ id: "winners", title: "Winning is everything", description: "A win is worth +15 on top.", change: { win: 15 } },
+	{ id: "fastest", title: "Purple sectors", description: "Fastest lap is worth +12.", change: { fastestLap: 12 } },
+	{ id: "team", title: "Team effort", description: "The constructor scores ×1.5.", change: { team: 1.5 } },
+	{ id: "captain", title: "Captain's day", description: "The captain scores ×2.5.", change: { captain: 2.5 } },
+];
+
+const scorings = new Map<string, Scoring>();
+/** The points table for `rules` (one object per twist, so scores memoise). */
+export function scoringFor(rules: Pick<Rules, "twist">): Scoring {
+	if (!rules.twist) return SCORING;
+	const id = rules.twist;
+	let sc = scorings.get(id);
+	if (!sc) scorings.set(id, (sc = { ...SCORING, ...TWISTS.find((t) => t.id === id)?.change }));
+	return sc;
+}
+
+const signedPts = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
+/** "How scoring works", for a points table. */
+export function scoringRows(sc: Scoring): [string, string][] {
+	return [
+		["Finish", `25-18-15-12-10-8-6-4-2-1 for the top ten, in every era${sc.win ? `, and ${signedPts(sc.win)} more for a win` : ""}`],
+		["Pole position", signedPts(sc.pole)],
+		["Fastest lap", signedPts(sc.fastestLap)],
+		["Best car of the team", `${signedPts(sc.topCar)}, when the team ran more than one car`],
+		["Places gained from the grid", `+1 each (up to +${sc.gainCap}), −1 each lost (down to −${sc.lossCap}), finishers only`],
+		["Retirement / disqualification", `${signedPts(sc.dnf)} / ${signedPts(sc.dsq)}`],
+		["Constructor", `its two best cars' finishing points and retirements, plus pole and fastest lap${sc.team !== 1 ? `, ×${sc.team}` : ""}`],
+		["Season", `average per race × ${PER_SEASON}; missed rounds count as zero. The Indianapolis 500 and sprints aren't scored`],
+		["Captain", `scores ×${sc.captain}`],
+	];
 }
 
 /* ----------------------------------------------------------------- rules --- */
@@ -360,7 +439,8 @@ export type Constraint =
 	| { kind: "nation"; nation: string; min: number }
 	| { kind: "maxPrice"; max: number };
 
-export type Rules = { budget: number; drivers: number; constraints: Constraint[] };
+/** `twist`: a TWISTS id that changes the points table for these rules. */
+export type Rules = { budget: number; drivers: number; constraints: Constraint[]; twist?: string };
 export const FREE_PLAY: Rules = { budget: 100, drivers: 5, constraints: [] };
 
 export type Team = { drivers: string[]; constructor: string | null; captain: string | null };
@@ -455,24 +535,30 @@ export function teamIssues(pool: Pool, team: Team, rules: Rules): string[] {
 
 export type TeamResult = {
 	drivers: { season: DriverSeason; score: SeasonScore; captain: boolean; points: number }[];
-	constructor: { season: TeamSeason; score: SeasonScore } | null;
+	/** `points` is the season score after the constructor multiplier. */
+	constructor: { season: TeamSeason; score: SeasonScore; points: number } | null;
 	total: number;
 };
 
-/** The captain scores double. */
-export function scoreTeam(pool: Pool, team: Team): TeamResult {
+/** The captain and the constructor score with their multipliers (`Scoring.captain`, `Scoring.team`). */
+export function scoreTeam(pool: Pool, team: Team, sc: Scoring = SCORING): TeamResult {
 	const drivers = team.drivers
 		.map((id) => pool.ds.get(id))
 		.filter((s): s is DriverSeason => !!s)
 		.map((season) => {
-			const score = driverScore(pool.data, season);
+			const score = driverScore(pool.data, season, sc);
 			const captain = season.id === team.captain;
-			return { season, score, captain, points: score.total * (captain ? 2 : 1) };
+			return { season, score, captain, points: captain ? captainPoints(score.total, sc) : score.total };
 		});
 	const c = team.constructor ? pool.cs.get(team.constructor) : null;
-	const constructor = c ? { season: c, score: teamScore(pool.data, c) } : null;
-	return { drivers, constructor, total: drivers.reduce((a, d) => a + d.points, 0) + (constructor?.score.total ?? 0) };
+	const constructor = c ? withPoints(c, teamScore(pool.data, c, sc), sc) : null;
+	return { drivers, constructor, total: drivers.reduce((a, d) => a + d.points, 0) + (constructor?.points ?? 0) };
 }
+
+/** A pick's points after the captain or constructor multiplier, rounded the same way everywhere. */
+const captainPoints = (season: number, sc: Scoring) => Math.round(season * sc.captain);
+const constructorPoints = (season: number, sc: Scoring) => Math.round(season * sc.team);
+const withPoints = (season: TeamSeason, score: SeasonScore, sc: Scoring) => ({ season, score, points: constructorPoints(score.total, sc) });
 
 /* ------------------------------------------------------ random benchmark --- */
 
@@ -482,6 +568,7 @@ export function scoreTeam(pool: Pool, team: Team): TeamResult {
  */
 export function randomTeamScores(pool: Pool, rules: Rules, seed: number, n = 2000): number[] {
 	const rand = rng(seed);
+	const sc = scoringFor(rules);
 	const ds = pool.data.ds.filter((s) => !driverIneligible(s, rules));
 	const cs = pool.data.cs.filter((s) => !teamIneligible(s, rules));
 	if (!ds.length || !cs.length) return [];
@@ -491,8 +578,11 @@ export function randomTeamScores(pool: Pool, rules: Rules, seed: number, n = 200
 		const team = randomTeam(pool, rules, rand, ds, cs, minD);
 		if (!team) continue;
 		const cap = team.drivers.map((id) => pool.ds.get(id)!).sort((a, b) => b.p - a.p)[0];
-		let total = quickScore(pool.data, pool.cs.get(team.constructor!)!);
-		for (const id of team.drivers) total += quickScore(pool.data, pool.ds.get(id)!) * (id === cap.id ? 2 : 1);
+		let total = constructorPoints(quickScore(pool.data, pool.cs.get(team.constructor!)!, sc), sc);
+		for (const id of team.drivers) {
+			const v = quickScore(pool.data, pool.ds.get(id)!, sc);
+			total += id === cap.id ? captainPoints(v, sc) : v;
+		}
 		out.push(total);
 	}
 	return out.sort((a, b) => a - b);
@@ -536,6 +626,7 @@ export function percentile(sorted: number[], score: number): number {
  */
 export function bestScore(pool: Pool, rules: Rules): number {
 	const { data } = pool;
+	const sc = scoringFor(rules);
 	const B = Math.round(rules.budget * 2);
 	const K = rules.drivers;
 	const nat = rules.constraints.find((c) => c.kind === "nation");
@@ -560,11 +651,13 @@ export function bestScore(pool: Pool, rules: Rules): number {
 	const tags = Array.from({ length: K + 1 }, (_, k) => Array.from({ length: S }, (_, t) => t).filter((t) => (byDecade ? popcount(t) === k : !nat || t <= k)));
 
 	// each driver's eligible seasons, without those another season of theirs beats on price and score
-	const groups = new Map<string, { w: number; v: number; s: DriverSeason }[]>();
+	// v: season score, cv: as captain
+	const groups = new Map<string, { w: number; v: number; cv: number; s: DriverSeason }[]>();
 	for (const s of data.ds) {
 		if (driverIneligible(s, rules)) continue;
 		const list = groups.get(s.d) ?? [];
-		list.push({ w: Math.round(s.p * 2), v: quickScore(data, s), s });
+		const v = quickScore(data, s, sc);
+		list.push({ w: Math.round(s.p * 2), v, cv: captainPoints(v, sc), s });
 		groups.set(s.d, list);
 	}
 	const NEG = -1e9;
@@ -585,7 +678,7 @@ export function bestScore(pool: Pool, rules: Rules): number {
 						const plain = dp[from];
 						if (plain > NEG) {
 							if (plain + it.v > dp[to]) dp[to] = plain + it.v;
-							if (plain + 2 * it.v > dp[to + 1]) dp[to + 1] = plain + 2 * it.v;
+							if (plain + it.cv > dp[to + 1]) dp[to + 1] = plain + it.cv;
 						}
 						const capped = dp[from + 1];
 						if (capped > NEG && capped + it.v > dp[to + 1]) dp[to + 1] = capped + it.v;
@@ -603,7 +696,7 @@ export function bestScore(pool: Pool, rules: Rules): number {
 	for (const t of data.cs) {
 		if (teamIneligible(t, rules)) continue;
 		const left = B - Math.round(t.p * 2);
-		if (left >= 0 && lineup[left] > NEG) top = Math.max(top, lineup[left] + quickScore(data, t));
+		if (left >= 0 && lineup[left] > NEG) top = Math.max(top, lineup[left] + constructorPoints(quickScore(data, t, sc), sc));
 	}
 	return top > NEG ? top : 0;
 }
@@ -651,45 +744,93 @@ const DEMONYMS: Record<string, string> = {
 	mexico: "Mexican",
 };
 
-/** The pool of daily challenges, in a fixed shuffled order; day N plays entry N mod length. */
-export function challengeCatalogue(data: FantasyData): Challenge[] {
-	const list: Challenge[] = [];
-	const rules = (c: Constraint[], budget = 100): Rules => ({ budget, drivers: 5, constraints: c });
-	for (let d = decade(data.from); d <= decade(data.to); d += 10) {
-		const to = Math.min(d + 9, data.to);
-		list.push({ id: `decade-${d}`, title: `The ${d}s`, description: `Every pick from ${d}–${to}.`, rules: rules([{ kind: "years", from: d, to }]) });
-	}
-	list.push(
-		{ id: "no-champions", title: "No champions", description: "No world champion driver-seasons and no champion constructors.", rules: rules([{ kind: "noChampions" }]) },
-		{ id: "no-winners", title: "Winless wonders", description: "Only seasons without a race win (Indianapolis 500 aside).", rules: rules([{ kind: "noWinners" }], 60) },
-		{ id: "budget-70", title: "Tight budget", description: "The usual team on 70M.", rules: rules([], 70) },
-		{ id: "decades", title: "Time travellers", description: "Five drivers from five different decades.", rules: rules([{ kind: "decades" }]) },
-		{ id: "bargain", title: "Bargain bin", description: "No driver priced over 12M.", rules: rules([{ kind: "maxPrice", max: 12 }], 70) },
-		{ id: "pre-1980", title: "Old school", description: "Every pick from before 1980.", rules: rules([{ kind: "years", from: data.from, to: 1979 }]) },
-		{ id: "since-2000", title: "New millennium", description: "Every pick from 2000 onwards.", rules: rules([{ kind: "years", from: 2000, to: data.to }]) },
-	);
-	const counts = new Map<string, number>();
-	for (const s of data.ds) counts.set(data.drivers[s.d][1], (counts.get(data.drivers[s.d][1]) ?? 0) + 1);
-	for (const [n] of [...counts].filter(([, c]) => c >= 150).sort((a, b) => b[1] - a[1]).slice(0, 5)) {
-		const dem = demonym(data, n);
-		list.push({ id: `nation-${n}`, title: `${dem} flair`, description: `At least three ${dem} drivers.`, rules: rules([{ kind: "nation", nation: n, min: 3 }]) });
-	}
-	const rand = rng(hash("fantasy-catalogue"));
-	for (let i = list.length - 1; i > 0; i--) {
-		const j = Math.floor(rand() * (i + 1));
-		[list[i], list[j]] = [list[j], list[i]];
-	}
-	return list;
-}
+/**
+ * Saved daily teams and best scores are keyed by this plus the date. It changed when the
+ * daily rules started being drawn from the date ("daily-…" before), so a score made under
+ * the old rules isn't shown, or rated, against the same day's new challenge.
+ */
+const DAILY_KEY = "daily2";
 
 /** Days since 1 Jan 2026 of a YYYY-MM-DD date (UTC). */
 const dayNumber = (date: string) => Math.floor((Date.parse(date + "T00:00:00Z") - Date.UTC(2026, 0, 1)) / 86_400_000);
 
+type Era = { title: string; description: string; constraints: Constraint[]; wide: boolean };
+type Extra = { title: string; description: string; constraint: Constraint; budget?: number };
+
+/** The building blocks a daily challenge is drawn from. */
+function eras(data: FantasyData): Era[] {
+	const out: Era[] = [];
+	for (let d = decade(data.from); d <= decade(data.to); d += 10) {
+		const to = Math.min(d + 9, data.to);
+		out.push({ title: `The ${d}s`, description: `Every pick from ${d}–${to}.`, constraints: [{ kind: "years", from: d, to }], wide: false });
+		if (d + 10 <= decade(data.to)) {
+			const end = Math.min(d + 19, data.to);
+			out.push({ title: `${d}–${end}`, description: `Every pick from ${d}–${end}.`, constraints: [{ kind: "years", from: d, to: end }], wide: false });
+		}
+	}
+	out.push(
+		{ title: "Old school", description: "Every pick from before 1980.", constraints: [{ kind: "years", from: data.from, to: 1979 }], wide: true },
+		{ title: "New millennium", description: "Every pick from 2000 onwards.", constraints: [{ kind: "years", from: 2000, to: data.to }], wide: true },
+		{ title: "Time travellers", description: "Five drivers from five different decades.", constraints: [{ kind: "decades" }], wide: true },
+		{ title: "Any era", description: "Picks from any season since 1950.", constraints: [], wide: true },
+	);
+	return out;
+}
+
+function extras(data: FantasyData): Extra[] {
+	const out: Extra[] = [
+		{ title: "no champions", description: "No world champion driver-seasons and no champion constructors.", constraint: { kind: "noChampions" } },
+		{ title: "winless wonders", description: "Only seasons without a race win (Indianapolis 500 aside).", constraint: { kind: "noWinners" }, budget: 60 },
+		{ title: "bargain bin", description: "No driver priced over 12M.", constraint: { kind: "maxPrice", max: 12 }, budget: 70 },
+	];
+	const counts = new Map<string, number>();
+	for (const s of data.ds) counts.set(data.drivers[s.d][1], (counts.get(data.drivers[s.d][1]) ?? 0) + 1);
+	for (const [n] of [...counts].filter(([, c]) => c >= 150).sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+		const dem = demonym(data, n);
+		out.push({ title: `${dem} flair`, description: `At least three ${dem} drivers.`, constraint: { kind: "nation", nation: n, min: 3 } });
+	}
+	return out;
+}
+
+/** Can a team be built under `rules` at all? (Enough distinct drivers, cheap enough, and the decade and nation rules satisfiable.) */
+function feasible(data: FantasyData, rules: Rules): boolean {
+	const ds = data.ds.filter((s) => !driverIneligible(s, rules));
+	const cs = data.cs.filter((s) => !teamIneligible(s, rules));
+	if (!cs.length) return false;
+	const cheapest = new Map<string, number>();
+	for (const s of ds) cheapest.set(s.d, Math.min(cheapest.get(s.d) ?? Infinity, s.p));
+	const prices = [...cheapest.values()].sort((a, b) => a - b);
+	if (prices.length < rules.drivers) return false;
+	if (prices.slice(0, rules.drivers).reduce((a, p) => a + p, 0) + Math.min(...cs.map((s) => s.p)) > rules.budget) return false;
+	if (rules.constraints.some((c) => c.kind === "decades") && new Set(ds.map((s) => decade(s.y))).size < rules.drivers) return false;
+	const nat = rules.constraints.find((c) => c.kind === "nation");
+	if (nat?.kind === "nation" && new Set(ds.filter((s) => data.drivers[s.d]?.[1] === nat.nation).map((s) => s.d)).size < nat.min) return false;
+	return true;
+}
+
+/**
+ * The day's challenge, drawn from the date: an era, a budget, sometimes an extra rule, and a
+ * scoring twist. Thousands of combinations, so a known best team doesn't carry to another day.
+ */
 export function dailyChallenge(data: FantasyData, date: string): Challenge & { date: string; number: number } {
-	const list = challengeCatalogue(data);
 	const n = dayNumber(date);
-	const c = list[((n % list.length) + list.length) % list.length];
-	return { ...c, id: `daily-${date}`, date, number: n + 1 };
+	const rand = rng(hash("fantasy-daily", date));
+	const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)];
+	const allEras = eras(data);
+	const allExtras = extras(data);
+	for (let attempt = 0; attempt < 50; attempt++) {
+		const era = pick(allEras);
+		// an extra rule on about two days in five; nationality rules only with a wide choice of years
+		const extra = rand() < 0.4 ? pick(allExtras.filter((x) => era.wide || x.constraint.kind !== "nation")) : null;
+		const budget = extra?.budget ?? pick([70, 80, 90, 100, 100]);
+		const twist = pick(TWISTS);
+		const rules: Rules = { budget, drivers: 5, constraints: [...era.constraints, ...(extra ? [extra.constraint] : [])], twist: twist.id };
+		if (!feasible(data, rules)) continue;
+		const title = extra ? `${era.title}, ${extra.title}` : era.title;
+		const description = [era.description, extra?.description, `${twist.title}: ${twist.description.charAt(0).toLowerCase()}${twist.description.slice(1)}`].filter(Boolean).join(" ");
+		return { id: `${DAILY_KEY}-${date}`, title, description, rules, date, number: n + 1 };
+	}
+	return { id: `${DAILY_KEY}-${date}`, title: "Any era", description: "Picks from any season since 1950.", rules: FREE_PLAY, date, number: n + 1 };
 }
 
 export const todayUtc = (now = new Date()) => now.toISOString().slice(0, 10);
@@ -704,6 +845,8 @@ export function rulesSummary(data: FantasyData, rules: Rules): string[] {
 		if (c.kind === "maxPrice") out.push(`Drivers up to ${c.max}M`);
 		if (c.kind === "nation") out.push(`${c.min}+ ${demonym(data, c.nation)} drivers`);
 	}
+	const twist = TWISTS.find((t) => t.id === rules.twist);
+	if (twist) out.push(`Twist: ${twist.description.replace(/\.$/, "")}`);
 	return out;
 }
 
@@ -711,7 +854,7 @@ export function rulesSummary(data: FantasyData, rules: Rules): string[] {
 export function shareText(pool: Pool, team: Team, result: TeamResult, pctOfBest: number, title: string): string {
 	const lines = [`Pitwall Fantasy: ${title}`, `${result.total.toLocaleString("en-GB")} pts, ${rating(pctOfBest).label} (${Math.round(pctOfBest)}% of the best possible team)`];
 	for (const d of result.drivers) lines.push(`${d.captain ? "(C) " : ""}${pool.data.drivers[d.season.d]?.[0]} ${d.season.y}: ${d.points}`);
-	if (result.constructor) lines.push(`${pool.data.teams[result.constructor.season.t]?.[0]} ${result.constructor.season.y}: ${result.constructor.score.total}`);
+	if (result.constructor) lines.push(`${pool.data.teams[result.constructor.season.t]?.[0]} ${result.constructor.season.y}: ${result.constructor.points}`);
 	lines.push(`Spent ${num1(teamCost(pool, team))}M`);
 	return lines.join("\n");
 }

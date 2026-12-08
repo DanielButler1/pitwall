@@ -17,6 +17,8 @@ import {
 	rating,
 	rulesSummary,
 	scoreTeam,
+	scoringFor,
+	scoringRows,
 	teamCost,
 	teamIssues,
 	todayUtc,
@@ -121,7 +123,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 	const lockIn = () => {
 		haptic("success");
 		update({ ...saved, locked: true });
-		const result = scoreTeam(pool, saved.team);
+		const result = scoreTeam(pool, saved.team, scoringFor(challenge.rules));
 		const bench = benchmarkFor(pool, challenge);
 		setBenchmark(bench);
 		const pct = percentile(bench, result.total);
@@ -159,7 +161,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 					{saved.locked ? <Results pool={pool} challenge={challenge} team={saved.team} benchmark={benchmark} best={top} /> : <Picker pool={pool} rules={challenge.rules} team={saved.team} onChange={setTeam} />}
 				</View>
 				{saved.locked ? <DreamRace pool={pool} team={saved.team} seedKey={challenge.id} /> : null}
-				<Scoring />
+				<Scoring rules={challenge.rules} />
 			</ReadableWidth>
 		</ScrollView>
 	);
@@ -333,7 +335,7 @@ function TeamSheet({
 								{i}
 							</Text>
 						))}
-						{!issues.length && !team.captain ? <Text variant="muted">Tip: star a captain to double their score.</Text> : null}
+						{!issues.length && !team.captain ? <Text variant="muted">Tip: star a captain to score them ×{scoringFor(rules).captain}.</Text> : null}
 						<Button label="Lock in and score" icon={Lock} size="lg" disabled={issues.length > 0} onPress={onLock} />
 						{daily ? <Text variant="caption">Daily teams can&apos;t be changed once locked in.</Text> : null}
 					</>
@@ -343,27 +345,17 @@ function TeamSheet({
 	);
 }
 
-const SCORING: [string, string][] = [
-	["Finish", "25-18-15-12-10-8-6-4-2-1 for the top ten, in every era"],
-	["Pole position", "+5"],
-	["Fastest lap", "+3"],
-	["Best car of the team", "+3, when the team ran more than one car"],
-	["Places gained from the grid", "+1 each (up to +10), −1 each lost (down to −5), finishers only"],
-	["Retirement / disqualification", "−10 / −15"],
-	["Constructor", "its two best cars' finishing points and retirements, plus pole and fastest lap"],
-	["Season", "average per race × 20; missed rounds count as zero. The Indianapolis 500 and sprints aren't scored"],
-	["Captain", "scores double"],
-];
-
-function Scoring() {
+/** The points table for these rules, with the day's twist applied. */
+function Scoring({ rules }: { rules: Rules }) {
+	const rows = scoringRows(scoringFor(rules));
 	return (
 		<Section
 			title="How scoring works"
-			description="Prices come from where a season finished in the championship, its share of the leader's points, wins and podiums, not from fantasy points, so some seasons are bargains."
+			description="Prices blend where a season finished in the championship (its share of the leader's points, wins and podiums) with its fantasy points per race, so bargains exist but take finding. Daily challenges change one rule of the table."
 		>
 			<View className="mt-1">
-				{SCORING.map(([k, v], i) => (
-					<View key={k} className={cn("gap-0.5 px-4 py-2.5", i < SCORING.length - 1 && "border-b border-border")}>
+				{rows.map(([k, v], i) => (
+					<View key={k} className={cn("gap-0.5 px-4 py-2.5", i < rows.length - 1 && "border-b border-border")}>
 						<Text variant="label">{k}</Text>
 						<Text variant="muted">{v}</Text>
 					</View>
