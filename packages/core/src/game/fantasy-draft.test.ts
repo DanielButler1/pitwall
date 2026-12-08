@@ -161,6 +161,32 @@ test("rivals block you, only when you pick before them, and only with legal pick
 	assert.equal(rivalMove(newDraft({ ...practiceDraft(data, 1, 1), seat: 0 }, pool), pool), null, "no rival move on your turn");
 });
 
+test("difficulty: each level saves apart, hard keeps the old ids, and every level drafts legally", () => {
+	assert.equal(dailyDraft(data, "2026-12-08", 1).id, "draft2-2026-12-08-1", "hard keeps the id drafts had before levels");
+	assert.equal(dailyDraft(data, "2026-12-08", 1, "normal").id, "draft2-2026-12-08-1-normal");
+	assert.equal(practiceDraft(data, 4, 3, "easy").id, "practice-4-3-easy");
+	assert.deepEqual(dailyDraft(data, "2026-12-08", 3, "easy").challenge, dailyDraft(data, "2026-12-08", 3).challenge, "the same rules at every level");
+	// a draft saved before there were levels plays as hard
+	const legacy = { ...practiceDraft(data, 9, 1) };
+	delete (legacy as { level?: string }).level;
+	assert.deepEqual(play(newDraft(legacy, pool)).picks, play(newDraft(practiceDraft(data, 9, 1, "hard"), pool)).picks);
+	for (const level of ["easy", "normal", "hard"] as const)
+		for (const rivals of [1, 3] as const) {
+			const setup = practiceDraft(data, 21, rivals, level);
+			let s = newDraft(setup, pool);
+			while (!isOver(s)) {
+				if (onTheClock(s) === 0) s = makePick(s, pool, humanPick(s));
+				else {
+					const move = rivalMove(s, pool)!;
+					if (level === "easy") assert.equal(move.blocked, false, "easy rivals never block");
+					s = makePick(s, pool, move.id);
+				}
+			}
+			for (let seat = 0; seat <= rivals; seat++) assert.deepEqual(teamIssues(pool, teamOf(s, seat, pool), setup.challenge.rules), [], `${setup.id} seat ${seat}`);
+			assert.deepEqual(play(newDraft(setup, pool)).picks, s.picks, `${setup.id} replays`);
+		}
+});
+
 test("taken seasons are blocked, and rivals only make legal picks", () => {
 	const setup = { ...practiceDraft(data, 3, 1), seat: 1 };
 	let s = newDraft(setup, pool);
