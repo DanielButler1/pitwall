@@ -15,6 +15,7 @@ import {
 	DREAM_DEFAULTS,
 	EMPTY_TEAM,
 	FREE_PLAY,
+	FREE_PLAY_ID,
 	addBlocker,
 	bestScore,
 	driverIneligible,
@@ -26,6 +27,8 @@ import {
 	rating,
 	rulesSummary,
 	scoreTeam,
+	scoringFor,
+	scoringRows,
 	shareText,
 	simulateDream,
 	teamAddBlocker,
@@ -145,7 +148,7 @@ export function FantasyGame() {
 	const challenge: Challenge | null = useMemo(() => {
 		if (!pool || !today) return null;
 		if (mode === "daily") return dailyChallenge(pool.data, today);
-		return { id: "free", title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
+		return { id: FREE_PLAY_ID, title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
 	}, [pool, today, mode]);
 
 	const saveKey = challenge ? (mode === "daily" ? challenge.id : "free") : null;
@@ -176,7 +179,7 @@ export function FantasyGame() {
 	const lockIn = () => {
 		if (!pool || !challenge) return;
 		update({ ...saved, locked: true });
-		const result = scoreTeam(pool, saved.team);
+		const result = scoreTeam(pool, saved.team, scoringFor(challenge.rules));
 		const pct = percentile(benchmarkFor(pool, challenge), result.total);
 		const prev = best[challenge.id];
 		if (!prev || result.total > prev.score) {
@@ -255,7 +258,7 @@ export function FantasyGame() {
 						</div>
 					</div>
 					{saved.locked && <DreamRace pool={pool} team={saved.team} seedKey={challenge.id} />}
-					<Scoring />
+					<Scoring rules={challenge?.rules ?? FREE_PLAY} />
 				</>
 			)}
 		</Page>
@@ -701,7 +704,7 @@ function TeamSheet({
 									<div className="text-muted-foreground truncate text-xs">{data.teams[s.t[0]]?.[0]}</div>
 								</div>
 								<span className="text-sm tabular-nums">{money(s.p)}</span>
-								<Hint label={team.captain === s.id ? "Captain: scores double" : "Make captain (double points)"}>
+								<Hint label={team.captain === s.id ? `Captain: scores ×${scoringFor(rules).captain}` : `Make captain (×${scoringFor(rules).captain} points)`}>
 									<Button
 										variant="ghost"
 										size="icon-xs"
@@ -767,7 +770,7 @@ function TeamSheet({
 								))}
 							</ul>
 						)}
-						{!issues.length && !team.captain && <p className="text-muted-foreground text-sm">Tip: star a captain to double their score.</p>}
+						{!issues.length && !team.captain && <p className="text-muted-foreground text-sm">Tip: star a captain to score them ×{scoringFor(rules).captain}.</p>}
 						<Button className="w-full" size="lg" disabled={issues.length > 0} onClick={onLock}>
 							<Lock /> Lock in and score
 						</Button>
@@ -783,7 +786,8 @@ function TeamSheet({
 
 function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: Challenge; team: Team; benchmark: number[] | null }) {
 	const { data } = pool;
-	const result = useMemo(() => scoreTeam(pool, team), [pool, team]);
+	const scoring = scoringFor(challenge.rules);
+	const result = useMemo(() => scoreTeam(pool, team, scoring), [pool, team, scoring]);
 	const best = useMemo(() => bestFor(pool, challenge), [pool, challenge]);
 	const pct = ofBest(result.total, best);
 	const [open, setOpen] = useState<string | null>(null);
@@ -831,7 +835,7 @@ function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: 
 						),
 						sub: "Constructor",
 						price: result.constructor.season.p,
-						points: result.constructor.score.total,
+						points: result.constructor.points,
 						captain: false,
 						races: result.constructor.score.races,
 						rounds: result.constructor.score.rounds,
@@ -899,7 +903,7 @@ function Results({ pool, challenge, team, benchmark }: { pool: Pool; challenge: 
 											</span>
 											{r.captain && (
 												<Badge variant="secondary" className="bg-gold/25 shrink-0">
-													<Star className="fill-current" /> Captain ×2
+													<Star className="fill-current" /> Captain ×{scoring.captain}
 												</Badge>
 											)}
 										</button>
@@ -1140,20 +1144,14 @@ function DreamRace({ pool, team, seedKey }: { pool: Pool; team: Team; seedKey: s
 
 /* --------------------------------------------------------------- scoring --- */
 
-function Scoring() {
-	const rows: [string, string][] = [
-		["Finish", "25-18-15-12-10-8-6-4-2-1 for the top ten, in every era"],
-		["Pole position", "+5"],
-		["Fastest lap", "+3"],
-		["Best car of the team", "+3, when the team ran more than one car"],
-		["Places gained from the grid", "+1 each (up to +10), −1 each lost (down to −5), finishers only"],
-		["Retirement / disqualification", "−10 / −15"],
-		["Constructor", "its two best cars' finishing points and retirements, plus pole and fastest lap"],
-		["Season", "average per race × 20; missed rounds count as zero. The Indianapolis 500 and sprints aren't scored"],
-		["Captain", "scores double"],
-	];
+/** The points table for these rules, with the day's twist applied. */
+function Scoring({ rules }: { rules: Rules }) {
+	const rows = scoringRows(scoringFor(rules));
 	return (
-		<Section title="How scoring works" description="Prices come from where a season finished in the championship, its share of the leader's points, wins and podiums, not from fantasy points, so some seasons are bargains.">
+		<Section
+			title="How scoring works"
+			description="Prices blend where a season finished in the championship (its share of the leader's points, wins and podiums) with its fantasy points per race, so bargains exist but take finding. Daily challenges change one rule of the table."
+		>
 			<Card size="sm">
 				<CardContent>
 					<dl className="grid grid-cols-1 gap-x-8 gap-y-2 text-sm md:grid-cols-2">

@@ -5,7 +5,7 @@
 import { ChevronDown, ChevronRight, Share2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
-import { ofBest, percentile, rating, scoreTeam, shareText, teamCost, type Challenge, type Pool, type RaceScore, type Team } from "@pitwall/core/game/fantasy";
+import { ofBest, percentile, rating, scoreTeam, scoringFor, shareText, teamCost, type Challenge, type Pool, type RaceScore, type Team } from "@pitwall/core/game/fantasy";
 import { Flag, Stat, StatGrid } from "@/components/f1";
 import { Button, Icon, Section, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -19,7 +19,8 @@ type PickRow = { id: string; flag: string | undefined; name: string; year: numbe
 /** `best` is the best possible score, computed after the screen settles (null until then). */
 export function Results({ pool, challenge, team, benchmark, best }: { pool: Pool; challenge: Challenge; team: Team; benchmark: number[] | null; best: number | null }) {
 	const { data } = pool;
-	const result = useMemo(() => scoreTeam(pool, team), [pool, team]);
+	const scoring = scoringFor(challenge.rules);
+	const result = useMemo(() => scoreTeam(pool, team, scoring), [pool, team, scoring]);
 	const pct = best == null ? null : ofBest(result.total, best);
 	const [open, setOpen] = useState<string | null>(null);
 
@@ -52,7 +53,7 @@ export function Results({ pool, challenge, team, benchmark, best }: { pool: Pool
 						year: result.constructor.season.y,
 						sub: "Constructor",
 						price: result.constructor.season.p,
-						points: result.constructor.score.total,
+						points: result.constructor.points,
 						season: result.constructor.score.total,
 						captain: false,
 						races: result.constructor.score.races,
@@ -93,7 +94,7 @@ export function Results({ pool, challenge, team, benchmark, best }: { pool: Pool
 										</Text>
 									</View>
 									<Text variant="caption" numberOfLines={1}>
-										{r.captain ? "Captain ×2 · " : ""}{r.sub} · {money(r.price)} · {num(Math.round((r.races.reduce((a, x) => a + x.total, 0) / r.rounds) * 10) / 10)} per race · season {num(r.season)}
+										{r.captain ? `Captain ×${scoring.captain} · ` : ""}{r.sub} · {money(r.price)} · {num(Math.round((r.races.reduce((a, x) => a + x.total, 0) / r.rounds) * 10) / 10)} per race · season {num(r.season)}
 									</Text>
 								</View>
 								<Text variant="label" className="tabular-nums">
