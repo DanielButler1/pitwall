@@ -24,8 +24,4 @@ From the calendar announced on 16 September 2026: 24 rounds with 10 sprint weeke
 
 Rafael Câmara (Haas, #50, confirmed 15 October 2026) is under `drivers` until F1DB adds him.
 
-Seats still open when this was written:
-- Racing Bulls: both seats.
-- Haas: the seat beside Câmara.
-
-Fill these in as they're announced.
+All 22 seats are filled. Oliver Bearman (Haas) and Arvid Lindblad and Liam Lawson (Racing Bulls) were added on 8 December 2026 from F1DB's 2027 pre-release (v2027.0.0-alpha1).
