@@ -9,7 +9,7 @@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, ChevronDown, ChevronRight, Dices, Lock, Pencil, Plus, Search, Share2, Shuffle, Star, Trash2, Trophy, X } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronRight, Dices, Lock, Pencil, Plus, Search, Share2, Shuffle, Star, Trash2, Trophy, Users, X } from "lucide-react";
 import {
 	dailyChallenge,
 	DREAM_DEFAULTS,
@@ -55,6 +55,7 @@ import { hash } from "@pitwall/core/sim/random";
 import { cn } from "@/lib/utils";
 import { Flag, Hint, href, num, Page, PageHeader, Section, StatCard, TableCard } from "../f1";
 import { ULink } from "../universe-link";
+import { DraftMode } from "./fantasy-draft";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -71,7 +72,7 @@ import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 /* ------------------------------------------------------------------ data --- */
 
 let dataPromise: Promise<Pool> | undefined;
-const loadPool = () =>
+export const loadPool = () =>
 	(dataPromise ??= fetch("/data/fantasy.json")
 		.then((r) => {
 			if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -100,7 +101,7 @@ const bestFor = (pool: Pool, c: Challenge) => {
 };
 
 const KEY = "pitwall-fantasy";
-function read<T>(key: string, fallback: T): T {
+export function read<T>(key: string, fallback: T): T {
 	try {
 		const raw = localStorage.getItem(`${KEY}:${key}`);
 		return raw ? (JSON.parse(raw) as T) : fallback;
@@ -108,17 +109,17 @@ function read<T>(key: string, fallback: T): T {
 		return fallback;
 	}
 }
-function write(key: string, value: unknown) {
+export function write(key: string, value: unknown) {
 	try {
 		localStorage.setItem(`${KEY}:${key}`, JSON.stringify(value));
 	} catch {}
 }
 
-type Mode = "daily" | "free";
+type Mode = "daily" | "free" | "draft";
 type Saved = { team: Team; locked: boolean };
 type Best = Record<string, { score: number; pct: number; team: Team; date: string }>;
 
-const money = (n: number) => `${num(Math.round(n * 10) / 10)}M`;
+export const money = (n: number) => `${num(Math.round(n * 10) / 10)}M`;
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
 /* ------------------------------------------------------------------ game --- */
@@ -141,17 +142,18 @@ export function FantasyGame() {
 	useEffect(() => {
 		load();
 		setToday(todayUtc());
-		setModeState(read<Mode>("mode", "daily") === "free" ? "free" : "daily");
+		const m = read<Mode>("mode", "daily");
+		setModeState(m === "free" || m === "draft" ? m : "daily");
 		setBest(read<Best>("best", {}));
 	}, [load]);
 
 	const challenge: Challenge | null = useMemo(() => {
 		if (!pool || !today) return null;
-		if (mode === "daily") return dailyChallenge(pool.data, today);
+		if (mode === "daily" || mode === "draft") return dailyChallenge(pool.data, today);
 		return { id: FREE_PLAY_ID, title: "Free play", description: "Any era, any team: the standard 100M budget.", rules: FREE_PLAY };
 	}, [pool, today, mode]);
 
-	const saveKey = challenge ? (mode === "daily" ? challenge.id : "free") : null;
+	const saveKey = challenge ? (mode === "daily" ? challenge.id : mode === "free" ? "free" : null) : null;
 	useEffect(() => {
 		if (!saveKey || !pool) return;
 		const s = read<Saved>(`team:${saveKey}`, { team: EMPTY_TEAM, locked: false });
@@ -212,6 +214,9 @@ export function FantasyGame() {
 						<ToggleGroupItem value="free">
 							<Shuffle /> Free play
 						</ToggleGroupItem>
+						<ToggleGroupItem value="draft">
+							<Users /> Draft
+						</ToggleGroupItem>
 					</ToggleGroup>
 				}
 			>
@@ -228,6 +233,8 @@ export function FantasyGame() {
 						</Button>
 					</CardContent>
 				</Card>
+			) : pool && today && mode === "draft" ? (
+				<DraftMode pool={pool} today={today} />
 			) : !pool || !challenge ? (
 				<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
 					<Skeleton className="h-[640px] rounded-3xl" />
@@ -329,7 +336,11 @@ function Choice<T extends string>({ value, onChange, options, className, label }
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rules; team: Team; onChange: (t: Team) => void }) {
+/**
+ * The draft list. `extraBlocker` adds a reason a season can't be picked (the draft's "Taken by …"),
+ * and `keepPicks` stops picks being removed from here.
+ */
+export function Picker({ pool, rules, team, onChange, extraBlocker, keepPicks }: { pool: Pool; rules: Rules; team: Team; onChange: (t: Team) => void; extraBlocker?: (id: string) => string | null; keepPicks?: boolean }) {
 	const { data } = pool;
 	const [tab, setTab] = useState<"drivers" | "teams">("drivers");
 	const [q, setQ] = useState("");
@@ -383,7 +394,7 @@ function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rules; tea
 				const hay = fold(`${data.drivers[s.d][0]} ${s.y} ${s.t.map((t) => data.teams[t][0]).join(" ")}`);
 				if (!terms.every((t) => hay.includes(t))) return false;
 			}
-			if (onlyPickable && !team.drivers.includes(s.id) && addBlocker(pool, team, rules, s)) return false;
+			if (onlyPickable && !team.drivers.includes(s.id) && driverBlocker(s)) return false;
 			return true;
 		});
 		return sortSeasons(list, sort, (s) => data.drivers[s.d][0]);
@@ -399,19 +410,27 @@ function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rules; tea
 				const hay = fold(`${data.teams[s.t][0]} ${s.y} ${s.ds.map((d) => data.drivers[d]?.[0]).join(" ")}`);
 				if (!terms.every((t) => hay.includes(t))) return false;
 			}
-			if (onlyPickable && team.constructor !== s.id && teamAddBlocker(pool, team, rules, s)) return false;
+			if (onlyPickable && team.constructor !== s.id && constructorBlocker(s)) return false;
 			return true;
 		});
 		return sortSeasons(list, sort, (s) => data.teams[s.t][0]);
 	}, [tab, data, decade, teamFilter, nation, q, sort, onlyPickable, team, rules, pool]);
 
+	function driverBlocker(s: DriverSeason) {
+		return extraBlocker?.(s.id) ?? addBlocker(pool, team, rules, s);
+	}
+	function constructorBlocker(s: TeamSeason) {
+		return extraBlocker?.(s.id) ?? teamAddBlocker(pool, team, rules, s);
+	}
 	const toggleDriver = (s: DriverSeason) => {
-		if (team.drivers.includes(s.id)) onChange({ ...team, drivers: team.drivers.filter((id) => id !== s.id), captain: team.captain === s.id ? null : team.captain });
-		else if (!addBlocker(pool, team, rules, s)) onChange({ ...team, drivers: [...team.drivers, s.id] });
+		if (team.drivers.includes(s.id)) {
+			if (!keepPicks) onChange({ ...team, drivers: team.drivers.filter((id) => id !== s.id), captain: team.captain === s.id ? null : team.captain });
+		} else if (!driverBlocker(s)) onChange({ ...team, drivers: [...team.drivers, s.id] });
 	};
 	const toggleTeam = (s: TeamSeason) => {
-		if (team.constructor === s.id) onChange({ ...team, constructor: null });
-		else if (!teamAddBlocker(pool, team, rules, s)) onChange({ ...team, constructor: s.id });
+		if (team.constructor === s.id) {
+			if (!keepPicks) onChange({ ...team, constructor: null });
+		} else if (!constructorBlocker(s)) onChange({ ...team, constructor: s.id });
 	};
 	const count = tab === "drivers" ? drivers.length : teams.length;
 
@@ -456,14 +475,14 @@ function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rules; tea
 				<TabsContent value="drivers">
 					<ul className="divide-y" aria-label="Driver-seasons">
 						{drivers.slice(0, limit).map((s) => (
-							<DriverRow key={s.id} pool={pool} s={s} picked={team.drivers.includes(s.id)} blocker={team.drivers.includes(s.id) ? null : addBlocker(pool, team, rules, s)} onToggle={() => toggleDriver(s)} />
+							<DriverRow key={s.id} pool={pool} s={s} picked={team.drivers.includes(s.id)} fixed={keepPicks} blocker={team.drivers.includes(s.id) ? null : driverBlocker(s)} onToggle={() => toggleDriver(s)} />
 						))}
 					</ul>
 				</TabsContent>
 				<TabsContent value="teams">
 					<ul className="divide-y" aria-label="Constructor-seasons">
 						{teams.slice(0, limit).map((s) => (
-							<TeamRow key={s.id} pool={pool} s={s} picked={team.constructor === s.id} blocker={team.constructor === s.id ? null : teamAddBlocker(pool, team, rules, s)} onToggle={() => toggleTeam(s)} />
+							<TeamRow key={s.id} pool={pool} s={s} picked={team.constructor === s.id} fixed={keepPicks} blocker={team.constructor === s.id ? null : constructorBlocker(s)} onToggle={() => toggleTeam(s)} />
 						))}
 					</ul>
 				</TabsContent>
@@ -493,19 +512,22 @@ function sortSeasons<T extends { y: number; p: number; id: string }>(list: T[], 
 	return [...list].sort(cmp[sort]);
 }
 
-function PickButton({ picked, blocker, onToggle, label }: { picked: boolean; blocker: string | null; onToggle: () => void; label: string }) {
+/** `fixed`: a pick that can't be undone here (the draft). */
+function PickButton({ picked, blocker, onToggle, label, fixed }: { picked: boolean; blocker: string | null; onToggle: () => void; label: string; fixed?: boolean }) {
+	// in the draft, a season another team has
+	const taken = !picked && !!blocker?.startsWith("Taken by");
 	const button = (
 		<Button
 			variant={picked ? "secondary" : "outline"}
 			size="sm"
 			className="w-[4.75rem] max-[379px]:w-8 max-[379px]:px-0"
-			disabled={!picked && !!blocker}
+			disabled={picked ? !!fixed : !!blocker}
 			onClick={onToggle}
 			aria-pressed={picked}
-			aria-label={picked ? `Remove ${label}` : blocker ? `${label}: ${blocker}` : `Add ${label}`}
+			aria-label={picked ? (fixed ? `${label}: picked` : `Remove ${label}`) : blocker ? `${label}: ${blocker}` : `Add ${label}`}
 		>
-			{picked ? <Check /> : <Plus />}
-			<span className="max-[379px]:hidden">{picked ? "Picked" : "Add"}</span>
+			{picked ? <Check /> : taken ? <Lock /> : <Plus />}
+			<span className="max-[379px]:hidden">{picked ? "Picked" : taken ? "Taken" : "Add"}</span>
 		</Button>
 	);
 	return blocker && !picked ? <Hint label={blocker}>{button}</Hint> : button;
@@ -526,7 +548,7 @@ function StatLine({ parts, className }: { parts: (string | false | null | undefi
 	);
 }
 
-function DriverRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: DriverSeason; picked: boolean; blocker: string | null; onToggle: () => void }) {
+function DriverRow({ pool, s, picked, blocker, onToggle, fixed }: { pool: Pool; s: DriverSeason; picked: boolean; blocker: string | null; onToggle: () => void; fixed?: boolean }) {
 	const { data } = pool;
 	const [name, nation] = data.drivers[s.d];
 	const label = `${name} ${s.y}`;
@@ -557,12 +579,12 @@ function DriverRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: Driv
 				<FormLine pool={pool} year={s.y} finishes={new Map(s.r.map((r) => [r[0], r[1]]))} className="max-sm:order-1 max-sm:w-full" />
 			</div>
 			<div className="text-right font-semibold tabular-nums sm:w-14">{money(s.p)}</div>
-			<PickButton picked={picked} blocker={blocker} onToggle={onToggle} label={label} />
+			<PickButton picked={picked} blocker={blocker} onToggle={onToggle} label={label} fixed={fixed} />
 		</li>
 	);
 }
 
-function TeamRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: TeamSeason; picked: boolean; blocker: string | null; onToggle: () => void }) {
+function TeamRow({ pool, s, picked, blocker, onToggle, fixed }: { pool: Pool; s: TeamSeason; picked: boolean; blocker: string | null; onToggle: () => void; fixed?: boolean }) {
 	const { data } = pool;
 	const [name, nation] = data.teams[s.t];
 	const best = (a: number, b: number) => (a >= 1 && (b < 1 || a < b) ? a : b >= 1 ? b : a);
@@ -593,7 +615,7 @@ function TeamRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: TeamSe
 				<FormLine pool={pool} year={s.y} finishes={new Map(s.r.map((r) => [r[0], best(r[1], r[2])]))} className="max-sm:order-1 max-sm:w-full" />
 			</div>
 			<div className="text-right font-semibold tabular-nums sm:w-14">{money(s.p)}</div>
-			<PickButton picked={picked} blocker={blocker} onToggle={onToggle} label={`${name} ${s.y}`} />
+			<PickButton picked={picked} blocker={blocker} onToggle={onToggle} label={`${name} ${s.y}`} fixed={fixed} />
 		</li>
 	);
 }
@@ -1145,7 +1167,7 @@ function DreamRace({ pool, team, seedKey }: { pool: Pool; team: Team; seedKey: s
 /* --------------------------------------------------------------- scoring --- */
 
 /** The points table for these rules, with the day's twist applied. */
-function Scoring({ rules }: { rules: Rules }) {
+export function Scoring({ rules }: { rules: Rules }) {
 	const rows = scoringRows(scoringFor(rules));
 	return (
 		<Section

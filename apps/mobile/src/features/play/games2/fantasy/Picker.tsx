@@ -1,8 +1,9 @@
 // The draft list: driver-seasons or constructor-seasons, searched and filtered (decade, team,
 // nation, sort, only what can be picked), fifty at a time. Each row has its season line and form;
-// Add is disabled with the reason shown when a pick isn't allowed.
+// Add is disabled with the reason shown when a pick isn't allowed. The draft reuses it, with its own
+// blockers ("Taken by …", "Wait: … is picking") and picks that stay put.
 
-import { Check, Plus } from "lucide-react-native";
+import { Check, Lock, Plus } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { addBlocker, driverIneligible, teamAddBlocker, teamIneligible, type DriverSeason, type Pool, type Rules, type Team, type TeamSeason } from "@pitwall/core/game/fantasy";
@@ -42,7 +43,27 @@ function sortSeasons<T extends { y: number; p: number; id: string }>(list: T[], 
 type Option = { value: string; label: string };
 type Filter = "decade" | "team" | "nation" | "sort";
 
-export function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rules; team: Team; onChange: (t: Team) => void }) {
+/**
+ * `extraBlocker` adds a reason a season can't be picked (the draft's "Taken by …"), `keepPicks`
+ * stops picks being removed from here, and `title` replaces "Pick your team".
+ */
+export function Picker({
+	pool,
+	rules,
+	team,
+	onChange,
+	extraBlocker,
+	keepPicks,
+	title = "Pick your team",
+}: {
+	pool: Pool;
+	rules: Rules;
+	team: Team;
+	onChange: (t: Team) => void;
+	extraBlocker?: (id: string) => string | null;
+	keepPicks?: boolean;
+	title?: string;
+}) {
 	const { data } = pool;
 	const [tab, setTab] = useState<"drivers" | "teams">("drivers");
 	const [q, setQ] = useState("");
@@ -89,11 +110,11 @@ export function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rul
 				const hay = fold(`${data.drivers[s.d][0]} ${s.y} ${s.t.map((t) => data.teams[t][0]).join(" ")}`);
 				if (!terms.every((t) => hay.includes(t))) return false;
 			}
-			if (onlyPickable && !team.drivers.includes(s.id) && addBlocker(pool, team, rules, s)) return false;
+			if (onlyPickable && !team.drivers.includes(s.id) && (extraBlocker?.(s.id) ?? addBlocker(pool, team, rules, s))) return false;
 			return true;
 		});
 		return sortSeasons(list, sort, (s) => data.drivers[s.d][0]);
-	}, [tab, data, decade, teamFilter, nation, q, sort, onlyPickable, team, rules, pool]);
+	}, [tab, data, decade, teamFilter, nation, q, sort, onlyPickable, team, rules, pool, extraBlocker]);
 
 	const teams = useMemo(() => {
 		if (tab !== "teams") return [];
@@ -106,32 +127,42 @@ export function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rul
 				const hay = fold(`${data.teams[s.t][0]} ${s.y} ${s.ds.map((d) => data.drivers[d]?.[0]).join(" ")}`);
 				if (!terms.every((t) => hay.includes(t))) return false;
 			}
-			if (onlyPickable && team.constructor !== s.id && teamAddBlocker(pool, team, rules, s)) return false;
+			if (onlyPickable && team.constructor !== s.id && (extraBlocker?.(s.id) ?? teamAddBlocker(pool, team, rules, s))) return false;
 			return true;
 		});
 		return sortSeasons(list, sort, (s) => data.teams[s.t][0]);
-	}, [tab, data, decade, teamFilter, nation, q, sort, onlyPickable, team, rules, pool]);
+	}, [tab, data, decade, teamFilter, nation, q, sort, onlyPickable, team, rules, pool, extraBlocker]);
 
 	// stable handlers (reading the latest team through a ref), so memoised rows only re-render when their own pick or blocker changes
-	const latest = useRef({ team, rules, onChange });
+	const latest = useRef({ team, rules, onChange, extraBlocker, keepPicks });
 	useEffect(() => {
-		latest.current = { team, rules, onChange };
+		latest.current = { team, rules, onChange, extraBlocker, keepPicks };
 	});
 	const toggleDriver = useCallback(
 		(s: DriverSeason) => {
-			const { team, rules, onChange } = latest.current;
-			haptic("selection");
-			if (team.drivers.includes(s.id)) onChange({ ...team, drivers: team.drivers.filter((id) => id !== s.id), captain: team.captain === s.id ? null : team.captain });
-			else if (!addBlocker(pool, team, rules, s)) onChange({ ...team, drivers: [...team.drivers, s.id] });
+			const { team, rules, onChange, extraBlocker, keepPicks } = latest.current;
+			if (team.drivers.includes(s.id)) {
+				if (keepPicks) return;
+				haptic("selection");
+				onChange({ ...team, drivers: team.drivers.filter((id) => id !== s.id), captain: team.captain === s.id ? null : team.captain });
+			} else if (!(extraBlocker?.(s.id) ?? addBlocker(pool, team, rules, s))) {
+				haptic("selection");
+				onChange({ ...team, drivers: [...team.drivers, s.id] });
+			}
 		},
 		[pool],
 	);
 	const toggleTeam = useCallback(
 		(s: TeamSeason) => {
-			const { team, rules, onChange } = latest.current;
-			haptic("selection");
-			if (team.constructor === s.id) onChange({ ...team, constructor: null });
-			else if (!teamAddBlocker(pool, team, rules, s)) onChange({ ...team, constructor: s.id });
+			const { team, rules, onChange, extraBlocker, keepPicks } = latest.current;
+			if (team.constructor === s.id) {
+				if (keepPicks) return;
+				haptic("selection");
+				onChange({ ...team, constructor: null });
+			} else if (!(extraBlocker?.(s.id) ?? teamAddBlocker(pool, team, rules, s))) {
+				haptic("selection");
+				onChange({ ...team, constructor: s.id });
+			}
 		},
 		[pool],
 	);
@@ -149,7 +180,7 @@ export function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rul
 	return (
 		<View className="mt-6">
 			<View className="gap-3 px-4">
-				<Text variant="heading">Pick your team</Text>
+				<Text variant="heading">{title}</Text>
 				<Segmented
 					value={tab}
 					onChange={(v) => {
@@ -186,10 +217,10 @@ export function Picker({ pool, rules, team, onChange }: { pool: Pool; rules: Rul
 			<View className="mt-1 border-t border-border">
 				{tab === "drivers"
 					? drivers.slice(0, limit).map((s) => (
-							<DriverRow key={s.id} pool={pool} s={s} picked={team.drivers.includes(s.id)} blocker={team.drivers.includes(s.id) ? null : addBlocker(pool, team, rules, s)} onToggle={toggleDriver} />
+							<DriverRow key={s.id} pool={pool} s={s} picked={team.drivers.includes(s.id)} fixed={keepPicks} blocker={team.drivers.includes(s.id) ? null : (extraBlocker?.(s.id) ?? addBlocker(pool, team, rules, s))} onToggle={toggleDriver} />
 						))
 					: teams.slice(0, limit).map((s) => (
-							<TeamRow key={s.id} pool={pool} s={s} picked={team.constructor === s.id} blocker={team.constructor === s.id ? null : teamAddBlocker(pool, team, rules, s)} onToggle={toggleTeam} />
+							<TeamRow key={s.id} pool={pool} s={s} picked={team.constructor === s.id} fixed={keepPicks} blocker={team.constructor === s.id ? null : (extraBlocker?.(s.id) ?? teamAddBlocker(pool, team, rules, s))} onToggle={toggleTeam} />
 						))}
 			</View>
 			<View className="flex-row items-center justify-between gap-3 px-4 py-3">
@@ -244,27 +275,29 @@ function SeasonLine({ year, champion, detail }: { year: number; champion: boolea
 	);
 }
 
-function PickButton({ picked, blocker, onPress, label }: { picked: boolean; blocker: string | null; onPress: () => void; label: string }) {
-	const disabled = !picked && !!blocker;
+/** `fixed`: a pick that can't be undone here (the draft). */
+function PickButton({ picked, blocker, onPress, label, fixed }: { picked: boolean; blocker: string | null; onPress: () => void; label: string; fixed?: boolean }) {
+	const disabled = picked ? !!fixed : !!blocker;
+	const taken = !picked && !!blocker?.startsWith("Taken by");
 	return (
 		<Pressable
 			accessibilityRole="button"
 			accessibilityState={{ selected: picked, disabled }}
-			accessibilityLabel={picked ? `Remove ${label}` : blocker ? `${label}: ${blocker}` : `Add ${label}`}
+			accessibilityLabel={picked ? (fixed ? `${label}: picked` : `Remove ${label}`) : blocker ? `${label}: ${blocker}` : `Add ${label}`}
 			disabled={disabled}
 			onPress={onPress}
 			hitSlop={6}
 			className={cn("h-9 w-20 flex-row items-center justify-center gap-1 rounded-md", picked ? "bg-secondary" : "border border-border active:bg-accent", disabled && "opacity-40")}
 		>
-			<Icon icon={picked ? Check : Plus} tone={picked ? "primary" : "foreground"} size={15} />
+			<Icon icon={picked ? Check : taken ? Lock : Plus} tone={picked ? "primary" : "foreground"} size={15} />
 			<Text variant="small" className="font-semibold">
-				{picked ? "Picked" : "Add"}
+				{picked ? "Picked" : taken ? "Taken" : "Add"}
 			</Text>
 		</Pressable>
 	);
 }
 
-const DriverRow = memo(function DriverRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: DriverSeason; picked: boolean; blocker: string | null; onToggle: (s: DriverSeason) => void }) {
+const DriverRow = memo(function DriverRow({ pool, s, picked, blocker, onToggle, fixed }: { pool: Pool; s: DriverSeason; picked: boolean; blocker: string | null; onToggle: (s: DriverSeason) => void; fixed?: boolean }) {
 	const open = useOpen();
 	const { data } = pool;
 	const [name, nation] = data.drivers[s.d];
@@ -284,7 +317,7 @@ const DriverRow = memo(function DriverRow({ pool, s, picked, blocker, onToggle }
 				<Text variant="label" className="pt-0.5 tabular-nums">
 					{money(s.p)}
 				</Text>
-				<PickButton picked={picked} blocker={blocker} onPress={() => onToggle(s)} label={`${name} ${s.y}`} />
+				<PickButton picked={picked} blocker={blocker} onPress={() => onToggle(s)} label={`${name} ${s.y}`} fixed={fixed} />
 			</View>
 			<Text variant="caption" className="tabular-nums">
 				{statLine([s.cp ? `${ordinal(s.cp)} in the championship` : "Unclassified", `${num(s.pts)} pts`, `${s.st} starts`, s.w > 0 && plural(s.w, "win"), s.pod > 0 && plural(s.pod, "podium"), s.pl > 0 && plural(s.pl, "pole")])}
@@ -299,7 +332,7 @@ const DriverRow = memo(function DriverRow({ pool, s, picked, blocker, onToggle }
 	);
 });
 
-const TeamRow = memo(function TeamRow({ pool, s, picked, blocker, onToggle }: { pool: Pool; s: TeamSeason; picked: boolean; blocker: string | null; onToggle: (s: TeamSeason) => void }) {
+const TeamRow = memo(function TeamRow({ pool, s, picked, blocker, onToggle, fixed }: { pool: Pool; s: TeamSeason; picked: boolean; blocker: string | null; onToggle: (s: TeamSeason) => void; fixed?: boolean }) {
 	const open = useOpen();
 	const { data } = pool;
 	const [name, nation] = data.teams[s.t];
@@ -320,7 +353,7 @@ const TeamRow = memo(function TeamRow({ pool, s, picked, blocker, onToggle }: { 
 				<Text variant="label" className="pt-0.5 tabular-nums">
 					{money(s.p)}
 				</Text>
-				<PickButton picked={picked} blocker={blocker} onPress={() => onToggle(s)} label={`${name} ${s.y}`} />
+				<PickButton picked={picked} blocker={blocker} onPress={() => onToggle(s)} label={`${name} ${s.y}`} fixed={fixed} />
 			</View>
 			<Text variant="caption" className="tabular-nums">
 				{statLine([s.cp ? `${ordinal(s.cp)} among constructors` : "Unranked", `${num(s.pts)} pts`, `${s.st} races`, s.w > 0 && plural(s.w, "win"), s.pod > 0 && plural(s.pod, "podium")])}

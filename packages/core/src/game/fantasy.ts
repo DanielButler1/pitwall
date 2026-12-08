@@ -819,11 +819,20 @@ function feasible(data: FantasyData, rules: Rules): boolean {
  * scoring twist. Thousands of combinations, so a known best team doesn't carry to another day.
  */
 export function dailyChallenge(data: FantasyData, date: string): Challenge & { date: string; number: number } {
-	const n = dayNumber(date);
-	const rand = rng(hash("fantasy-daily", date));
+	const c = drawChallenge(data, rng(hash("fantasy-daily", date)));
+	return { ...c, id: `${DAILY_KEY}-${date}`, date, number: dayNumber(date) + 1 };
+}
+
+/**
+ * A challenge drawn with `rand`: an era, a budget, sometimes an extra rule, and a twist.
+ * `shared` is for a draft, where several teams pick from one pool: no one-per-decade or
+ * nationality rules (they'd leave the later picks with nothing legal), and the pool must hold
+ * plenty for `teams` line-ups.
+ */
+export function drawChallenge(data: FantasyData, rand: Rand, shared?: { teams: number }): Omit<Challenge, "id"> {
 	const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)];
-	const allEras = eras(data);
-	const allExtras = extras(data);
+	const allEras = eras(data).filter((e) => !shared || !e.constraints.some((c) => c.kind === "decades"));
+	const allExtras = extras(data).filter((x) => !shared || x.constraint.kind !== "nation");
 	for (let attempt = 0; attempt < 50; attempt++) {
 		const era = pick(allEras);
 		// an extra rule on about two days in five; nationality rules only with a wide choice of years, and never
@@ -833,12 +842,19 @@ export function dailyChallenge(data: FantasyData, date: string): Challenge & { d
 		const budget = extra?.budget ?? pick([70, 80, 90, 100, 100]);
 		const twist = pick(TWISTS);
 		const rules: Rules = { budget, drivers: 5, constraints: [...era.constraints, ...(extra ? [extra.constraint] : [])], twist: twist.id };
-		if (!feasible(data, rules)) continue;
+		if (!feasible(data, rules) || (shared && !roomy(data, rules, shared.teams))) continue;
 		const title = extra ? `${era.title}, ${extra.title}` : era.title;
 		const description = [era.description, extra?.description, `${twist.title}: ${twist.description.charAt(0).toLowerCase()}${twist.description.slice(1)}`].filter(Boolean).join(" ");
-		return { id: `${DAILY_KEY}-${date}`, title, description, rules, date, number: n + 1 };
+		return { title, description, rules };
 	}
-	return { id: `${DAILY_KEY}-${date}`, title: "Any era", description: "Picks from any season since 1950.", rules: FREE_PLAY, date, number: n + 1 };
+	return { title: "Any era", description: "Picks from any season since 1950.", rules: FREE_PLAY };
+}
+
+/** Enough cheap seasons and constructors that `teams` line-ups can all be completed whoever takes what. */
+function roomy(data: FantasyData, rules: Rules, teams: number): boolean {
+	const cheap = data.ds.filter((s) => !driverIneligible(s, rules) && s.p <= DRIVER_PRICE.min + 2).length;
+	const constructors = data.cs.filter((s) => !teamIneligible(s, rules) && s.p <= rules.budget / 3).length;
+	return cheap >= teams * rules.drivers * 2 && constructors >= teams * 2;
 }
 
 export const todayUtc = (now = new Date()) => now.toISOString().slice(0, 10);
