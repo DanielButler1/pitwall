@@ -52,10 +52,10 @@
 		{ "constructorId": "audi", "engineId": "audi", "drivers": ["gabriel-bortoleto", "nico-hulkenberg"] },
 		{ "constructorId": "cadillac", "engineId": "ferrari", "drivers": ["sergio-perez", "valtteri-bottas"] },
 		{ "constructorId": "ferrari", "engineId": "ferrari", "drivers": ["charles-leclerc", "lewis-hamilton"] },
-		{ "constructorId": "haas", "engineId": "ferrari", "drivers": ["rafael-camara"] },
+		{ "constructorId": "haas", "engineId": "ferrari", "drivers": ["oliver-bearman", "rafael-camara"] },
 		{ "constructorId": "mclaren", "engineId": "mercedes", "drivers": ["lando-norris", "oscar-piastri"] },
 		{ "constructorId": "mercedes", "engineId": "mercedes", "drivers": ["kimi-antonelli", "george-russell"] },
-		{ "constructorId": "racing-bulls", "engineId": "red-bull-ford", "drivers": [] },
+		{ "constructorId": "racing-bulls", "engineId": "red-bull-ford", "drivers": ["arvid-lindblad", "liam-lawson"] },
 		{ "constructorId": "red-bull", "engineId": "red-bull-ford", "drivers": ["max-verstappen", "isack-hadjar"] }
 	]
 }
