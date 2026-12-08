@@ -4,3 +4,10 @@ packages:
 
 # Keep native Android/CMake object paths under Windows' path limit (the mobile app's builds).
 virtualStoreDirMaxLength: 32
+
+# Security floors for packages the MCP SDK (apps/web) pulls in (body-parser via express),
+# until its own ranges require them.
+overrides:
+  "body-parser@2": ^2.4.0
+  "@modelcontextprotocol/sdk>hono": ^4.13.16
+  "@modelcontextprotocol/sdk>@hono/node-server": ^2.1.6
