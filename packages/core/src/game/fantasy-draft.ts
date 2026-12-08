@@ -30,11 +30,15 @@ import {
 } from "./fantasy.ts";
 import { hash, rng } from "../sim/random.ts";
 
-/** The computer rivals, in seat order after you. `error`: how far off (±) each sees a season's worth. */
+/**
+ * The computer rivals, in seat order after you. `error`: how far off (±) each sees a season's worth.
+ * `blocks`: how readily it takes a season to keep it from you (what you'd lose, against what it
+ * gives up; 0 never).
+ */
 export const RIVALS = [
-	{ name: "The Strategist", blurb: "Plans every pick. Rarely wrong about a season.", error: 0.1 },
-	{ name: "The Gambler", blurb: "Backs hunches. Sometimes brilliant, sometimes not.", error: 0.4 },
-	{ name: "The Purist", blurb: "Knows its history, but trusts reputation a little too much.", error: 0.22 },
+	{ name: "The Strategist", blurb: "Plans every pick, and will take a season just to keep it from you.", error: 0.1, blocks: 1 },
+	{ name: "The Gambler", blurb: "Backs hunches. Sometimes brilliant, sometimes not. Rarely bothers blocking.", error: 0.4, blocks: 0.25 },
+	{ name: "The Purist", blurb: "Knows its history, trusts reputation a little too much, and blocks now and then.", error: 0.22, blocks: 0.6 },
 ] as const;
 
 export type DraftSetup = {
@@ -197,24 +201,30 @@ function seenValue(state: DraftState, seat: number, id: string, truth: number): 
 	return truth * (1 + error * z);
 }
 
+/** A seat's best plan and what any one pick is worth to it. */
+type Evaluation = {
+	/** The best pick and the total it leads to (null: no full team is possible). */
+	best: { id: string; total: number } | null;
+	/** The best total if the seat takes `id` now (null: it can't, or can't complete a team with it). */
+	totalWith(id: string): number | null;
+};
+
 /**
- * The pick a rival makes: it plans the best team it can complete from what's left (as it values
- * seasons, captain included, within its budget) and takes the most valuable pick of that plan.
+ * Plan for `seat`: the best team it can still complete from what's left (seasons valued by `worth`,
+ * captain included, within its budget), ignoring the seasons in `without` as well as those taken.
  */
-export function rivalPick(state: DraftState, pool: Pool): string | null {
-	const seat = onTheClock(state);
-	if (seat == null || seat === 0) return null;
+function evaluate(state: DraftState, pool: Pool, seat: number, worth: (id: string, truth: number) => number, without?: Iterable<string>): Evaluation {
 	const { data } = pool;
 	const rules = state.setup.challenge.rules;
 	const sc = scoringFor(rules);
-	const taken = takenBy(state);
+	const taken = new Set([...takenBy(state).keys(), ...(without ?? [])]);
 	const team = teamOf(state, seat, pool);
 	const mine = new Set(team.drivers.map((id) => pool.ds.get(id)!.d));
 	const spent = team.drivers.reduce((a, id) => a + pool.ds.get(id)!.p, 0) + (team.constructor ? pool.cs.get(team.constructor)!.p : 0);
 	const B = Math.round((rules.budget - spent) * 2);
 	const K = rules.drivers - team.drivers.length;
 	const needTeam = !team.constructor;
-	const value = (s: DriverSeason | TeamSeason) => seenValue(state, seat, s.id, quickScore(data, s, sc));
+	const value = (s: DriverSeason | TeamSeason) => worth(s.id, quickScore(data, s, sc));
 	const captainValue = (v: number) => v * sc.captain;
 
 	// the drivers it could still add, grouped by driver (one season each)
@@ -299,11 +309,69 @@ export function rivalPick(state: DraftState, pool: Pool): string | null {
 			consider(it.s.id, withRest(it, tables[0], tables[1]));
 		}
 	}
-	// no full team is possible any more: take the cheapest legal pick
-	const choice = best as { id: string } | null;
-	if (choice && !pickBlocker(state, pool, seat, choice.id)) return choice.id;
-	const legal = [...data.ds, ...data.cs].filter((s) => !pickBlocker(state, pool, seat, s.id)).sort((a, b) => a.p - b.p);
-	return legal[0]?.id ?? null;
+	const totalWith = (id: string): number | null => {
+		const t = constructors.find((x) => x.s.id === id);
+		if (t) return t.w <= B ? (needTeam ? t.v + lineup(all, K, 1)[B - t.w] : null) : null;
+		const it = groups.get(pool.ds.get(id)?.d ?? "")?.find((x) => x.s.id === id);
+		if (!it || K === 0 || it.w > B) return null;
+		const solo = plan(it.s.d);
+		const total = withRest(it, rest(solo, K - 1, 1), rest(solo, K - 1, 0));
+		return total > NEG / 2 ? total : null;
+	};
+	return { best, totalWith };
+}
+
+/** How a seat sees a season's worth: a rival with its own error, you at its true score. */
+const worthFor = (state: DraftState, seat: number) => (id: string, truth: number) => (seat === 0 ? truth : seenValue(state, seat, id, truth));
+
+/** A rival's move: its pick, and whether it took the season to keep it from you. */
+export type RivalMove = { id: string; blocked: boolean };
+
+/**
+ * The pick a rival makes. It plans the best team it can complete from what's left (as it values
+ * seasons) and would take the most valuable pick of that plan. But if you pick before its next turn,
+ * it first works out the season you most need: if losing it would cost you more than taking it
+ * instead costs the rival (weighted by how readily the rival blocks), it takes that season to keep
+ * it from you. Rivals don't block each other: that only weakens them against you.
+ */
+export function rivalMove(state: DraftState, pool: Pool): RivalMove | null {
+	const seat = onTheClock(state);
+	if (seat == null || seat === 0) return null;
+	const own = evaluate(state, pool, seat, worthFor(state, seat));
+	if (!own.best || pickBlocker(state, pool, seat, own.best.id)) {
+		// no full team is possible any more: take the cheapest legal pick
+		const legal = [...pool.data.ds, ...pool.data.cs].filter((s) => !pickBlocker(state, pool, seat, s.id)).sort((a, b) => a.p - b.p);
+		return legal[0] ? { id: legal[0].id, blocked: false } : null;
+	}
+	const mine: RivalMove = { id: own.best.id, blocked: false };
+	const appetite = RIVALS[seat - 1].blocks;
+	if (appetite <= 0) return mine;
+	// do you pick before this rival picks again?
+	const order = pickOrder(state.setup);
+	const next = order.indexOf(seat, state.picks.length + 1);
+	if (!order.slice(state.picks.length + 1, next < 0 ? order.length : next).includes(0)) return mine;
+	// the season you most need (as you'd value it), and what losing it would cost you
+	const yours = evaluate(state, pool, 0, worthFor(state, 0));
+	const want = yours.best;
+	if (!want || want.id === own.best.id || pickBlocker(state, pool, seat, want.id)) return mine;
+	const youLose = want.total - (evaluate(state, pool, 0, worthFor(state, 0), [want.id]).best?.total ?? 0);
+	const withIt = own.totalWith(want.id);
+	if (withIt == null) return mine;
+	const itLoses = own.best.total - withIt;
+	return appetite * youLose > itLoses ? { id: want.id, blocked: true } : mine;
+}
+
+/** "Jenson Button 2014", "Ferrari 2016": a season as the draft names it. */
+export function seasonLabel(pool: Pool, id: string): string {
+	const d = pool.ds.get(id);
+	if (d) return `${pool.data.drivers[d.d]?.[0] ?? d.d} ${d.y}`;
+	const c = pool.cs.get(id);
+	return c ? `${pool.data.teams[c.t]?.[0] ?? c.t} ${c.y}` : id;
+}
+
+/** The season a rival takes (see rivalMove). */
+export function rivalPick(state: DraftState, pool: Pool): string | null {
+	return rivalMove(state, pool)?.id ?? null;
 }
 
 /** Play every rival pick up to your next turn (or the end). */

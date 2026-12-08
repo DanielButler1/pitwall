@@ -23,7 +23,8 @@ import {
 	pickOrder,
 	practiceDraft,
 	RIVALS,
-	rivalPick,
+	rivalMove,
+	seasonLabel,
 	seatName,
 	teamOf,
 	type DraftSetup,
@@ -85,8 +86,10 @@ export function DraftMode({ pool, today }: { pool: Pool; today: string }) {
 	useEffect(() => {
 		if (!state || clock == null || clock === 0) return;
 		const t = setTimeout(() => {
-			const id = rivalPick(state, pool);
-			if (id) save({ state: makePick(state, pool, id), scored: false });
+			const move = rivalMove(state, pool);
+			if (!move) return;
+			save({ state: makePick(state, pool, move.id), scored: false });
+			if (move.blocked) toast(`${seatName(state.setup, clock)} took ${seasonLabel(pool, move.id)} to keep it from you`);
 		}, RIVAL_DELAY);
 		return () => clearTimeout(t);
 		// eslint-disable-next-line react-hooks/exhaustive-deps

@@ -15,6 +15,8 @@ import {
 	pickOrder,
 	playRivals,
 	practiceDraft,
+	RIVALS,
+	rivalMove,
 	rivalPick,
 	settle,
 	teamOf,
@@ -117,6 +119,46 @@ test("a seat the board leaves nothing to pick passes, rather than stalling the d
 	const yourTurn = onTheClock(settled) === 0;
 	const canMove = [...data.ds, ...data.cs].some((s) => !pickBlocker(settled, pool, 0, s.id));
 	assert.ok(!yourTurn || canMove, "you're on the clock with nothing you're allowed to pick");
+});
+
+test("rivals block you, only when you pick before them, and only with legal picks", () => {
+	const run = (seed: number) => {
+		let s = newDraft(practiceDraft(data, seed, 1), pool);
+		let blocks = 0;
+		while (!isOver(s)) {
+			const seat = onTheClock(s)!;
+			if (seat === 0) {
+				s = makePick(s, pool, humanPick(s));
+				continue;
+			}
+			const move = rivalMove(s, pool)!;
+			assert.equal(pickBlocker(s, pool, seat, move.id), null, "a legal pick");
+			if (move.blocked) {
+				blocks++;
+				// you were due to pick before this rival's next turn
+				const order = pickOrder(s.setup);
+				const next = order.indexOf(seat, s.picks.length + 1);
+				assert.ok(order.slice(s.picks.length + 1, next < 0 ? order.length : next).includes(0));
+			}
+			s = makePick(s, pool, move.id);
+		}
+		return blocks;
+	};
+	let blocks = 0;
+	for (let seed = 5000; seed < 5010; seed++) blocks += run(seed);
+	assert.ok(blocks > 0, "the Strategist blocks you at least once in ten drafts");
+	// with blocking turned off, nobody blocks
+	const rivals = RIVALS as unknown as { blocks: number }[];
+	const saved = rivals.map((r) => r.blocks);
+	try {
+		rivals.forEach((r) => (r.blocks = 0));
+		let none = 0;
+		for (let seed = 5000; seed < 5004; seed++) none += run(seed);
+		assert.equal(none, 0);
+	} finally {
+		rivals.forEach((r, i) => (r.blocks = saved[i]));
+	}
+	assert.equal(rivalMove(newDraft({ ...practiceDraft(data, 1, 1), seat: 0 }, pool), pool), null, "no rival move on your turn");
 });
 
 test("taken seasons are blocked, and rivals only make legal picks", () => {
