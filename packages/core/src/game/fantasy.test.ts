@@ -5,29 +5,37 @@ import { hydrate, indexData } from "../f1/dataset.ts";
 import { carFor, deriveRatings, dnfAt, skillAt } from "../sim/ratings.ts";
 import {
 	addBlocker,
+	bestScore,
 	buildFantasyData,
 	challengeCatalogue,
 	dailyChallenge,
 	DNF,
 	DRIVER_PRICE,
+	driverIneligible,
 	driverScore,
 	EMPTY_TEAM,
 	FASTEST,
 	FREE_PLAY,
 	makePool,
+	ofBest,
 	packFantasy,
 	percentile,
 	POLE,
 	randomTeamScores,
+	rating,
 	scoreDriverRace,
 	scoreTeam,
 	scoreTeamRace,
 	simulateDream,
 	DREAM_DEFAULTS,
 	TEAMMATE,
+	teamCost,
+	teamIneligible,
 	teamIssues,
 	TOP_CAR,
 	unpackFantasy,
+	type Constraint,
+	type Rules,
 	type Team,
 } from "./fantasy.ts";
 import { dataFile } from "../test-data.ts";
@@ -103,6 +111,59 @@ test("random benchmark is deterministic and gives sensible percentiles", () => {
 	assert.ok(percentile(a, a[200]) > 40 && percentile(a, a[200]) < 60);
 	// every daily challenge has valid random teams
 	for (const c of challengeCatalogue(data)) assert.ok(randomTeamScores(pool, c.rules, 1, 30).length === 30, c.id);
+});
+
+/** Every valid line-up of a small rule set, scored with each possible captain and the best constructor it can afford. */
+function bruteBest(rules: Rules): number {
+	const eligible = data.ds.filter((s) => !driverIneligible(s, rules));
+	const teams = data.cs
+		.filter((s) => !teamIneligible(s, rules))
+		.map((s) => ({ s, v: scoreTeam(pool, { ...EMPTY_TEAM, constructor: s.id }).total }))
+		.sort((a, b) => a.s.p - b.s.p);
+	const cheapest = teams[0].s.id;
+	let top = 0;
+	const pick: string[] = [];
+	const go = (from: number) => {
+		if (pick.length === rules.drivers) {
+			const team = { drivers: [...pick], constructor: cheapest, captain: null };
+			if (teamIssues(pool, team, rules).length) return;
+			const left = rules.budget - teamCost(pool, { ...team, constructor: null });
+			const constructor = teams.filter((c) => c.s.p <= left).reduce((a, c) => (c.v > a.v ? c : a));
+			for (const captain of pick) top = Math.max(top, scoreTeam(pool, { ...team, constructor: constructor.s.id, captain }).total);
+			return;
+		}
+		for (let i = from; i < eligible.length; i++) {
+			pick.push(eligible[i].id);
+			go(i + 1);
+			pick.pop();
+		}
+	};
+	go(0);
+	return top;
+}
+
+test("best score is exact, under every kind of rule", () => {
+	// small enough to try every line-up: ~100 seasons across three decades
+	const base: Constraint[] = [{ kind: "years", from: 1959, to: 1970 }, { kind: "maxPrice", max: 4.5 }];
+	for (const extra of [[], [{ kind: "decades" }], [{ kind: "nation", nation: "united-kingdom", min: 2 }], [{ kind: "noWinners" }]] as Constraint[][]) {
+		const rules: Rules = { budget: 30, drivers: 3, constraints: [...base, ...extra] };
+		assert.equal(bestScore(pool, rules), bruteBest(rules), JSON.stringify(extra));
+	}
+	// and no random team beats it, in any challenge
+	for (const c of challengeCatalogue(data)) {
+		const best = bestScore(pool, c.rules);
+		assert.ok(best >= randomTeamScores(pool, c.rules, 3, 200).at(-1)!, c.id);
+	}
+});
+
+test("rating is measured against the best possible team", () => {
+	const best = bestScore(pool, FREE_PLAY);
+	assert.equal(rating(ofBest(best, best)).label, "Legend");
+	assert.equal(ofBest(best * 2, best), 100);
+	assert.equal(ofBest(-5, best), 0);
+	// a strong random team is nowhere near it
+	const luckiest = randomTeamScores(pool, FREE_PLAY, 7, 400).at(-1)!;
+	assert.ok(rating(ofBest(luckiest, best)).tier <= 2);
 });
 
 test("daily challenge is the same all day and changes the next", () => {

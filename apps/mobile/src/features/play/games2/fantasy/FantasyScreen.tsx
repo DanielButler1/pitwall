@@ -11,6 +11,7 @@ import {
 	dailyChallenge,
 	EMPTY_TEAM,
 	FREE_PLAY,
+	ofBest,
 	percentile,
 	randomTeamScores,
 	rating,
@@ -34,7 +35,7 @@ import { useFantasyPool } from "../data";
 import { DreamRace } from "./Dream";
 import { Picker } from "./Picker";
 import { Results } from "./Results";
-import { fantasyStore, money, nationFlag, type Best, type Mode, type Saved } from "./shared";
+import { bestFor, cachedBest, fantasyStore, money, nationFlag, type Best, type Mode, type Saved } from "./shared";
 
 const benchmarks = new Map<string, number[]>();
 /** Scores of random valid teams for a challenge, computed once per session. */
@@ -93,6 +94,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 	const [saved, setSaved] = useState<Saved>(() => readSaved(pool, challenge, saveKey));
 	const [best, setBest] = useState<Best>(() => fantasyStore.read<Best>("best", {}));
 	const [benchmark, setBenchmark] = useState<number[] | null>(() => benchmarks.get(challenge.id) ?? null);
+	const [top, setTop] = useState<number | null>(() => cachedBest(challenge));
 	const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 	const resultsY = useRef(0);
 
@@ -102,6 +104,13 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 		const t = setTimeout(() => setBenchmark(benchmarkFor(pool, challenge)), 300);
 		return () => clearTimeout(t);
 	}, [saved.locked, benchmark, pool, challenge]);
+	// so does the best possible team, needed once there's a score to rate
+	const scored = saved.locked || !!best[challenge.id];
+	useEffect(() => {
+		if (!scored || top != null) return;
+		const t = setTimeout(() => setTop(bestFor(pool, challenge)), 300);
+		return () => clearTimeout(t);
+	}, [scored, top, pool, challenge]);
 
 	const update = (next: Saved) => {
 		setSaved(next);
@@ -135,7 +144,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 						for every era, averaged per race, so a seven-race 1950s season and a 24-race modern one count the same.
 					</Text>
 				</View>
-				<ChallengeBlock challenge={challenge} pool={pool} mode={mode} best={best[challenge.id]} />
+				<ChallengeBlock challenge={challenge} pool={pool} mode={mode} best={best[challenge.id]} top={top} />
 				<TeamSheet
 					pool={pool}
 					rules={challenge.rules}
@@ -147,7 +156,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 					onEdit={() => update({ ...saved, locked: false })}
 				/>
 				<View onLayout={(e) => (resultsY.current = e.nativeEvent.layout.y)}>
-					{saved.locked ? <Results pool={pool} challenge={challenge} team={saved.team} benchmark={benchmark} /> : <Picker pool={pool} rules={challenge.rules} team={saved.team} onChange={setTeam} />}
+					{saved.locked ? <Results pool={pool} challenge={challenge} team={saved.team} benchmark={benchmark} best={top} /> : <Picker pool={pool} rules={challenge.rules} team={saved.team} onChange={setTeam} />}
 				</View>
 				{saved.locked ? <DreamRace pool={pool} team={saved.team} seedKey={challenge.id} /> : null}
 				<Scoring />
@@ -156,7 +165,7 @@ function FantasyGame({ pool, challenge, mode, setMode, today }: { pool: Pool; ch
 	);
 }
 
-function ChallengeBlock({ challenge, pool, mode, best }: { challenge: Challenge; pool: Pool; mode: Mode; best?: Best[string] }) {
+function ChallengeBlock({ challenge, pool, mode, best, top }: { challenge: Challenge; pool: Pool; mode: Mode; best?: Best[string]; top: number | null }) {
 	const daily = challenge as Challenge & { number?: number; date?: string };
 	return (
 		<View className="mt-4 gap-2 border-y border-border px-4 py-4">
@@ -174,7 +183,7 @@ function ChallengeBlock({ challenge, pool, mode, best }: { challenge: Challenge;
 					<View>
 						<Text variant="caption">Your best</Text>
 						<Text variant="label" className="tabular-nums">
-							{num(best.score)} pts <Text variant="muted">· {rating(best.pct).label}</Text>
+							{num(best.score)} pts {top != null ? <Text variant="muted">· {rating(ofBest(best.score, top)).label}</Text> : null}
 						</Text>
 					</View>
 				</View>

@@ -526,12 +526,98 @@ export function percentile(sorted: number[], score: number): number {
 	return Math.round((lo / sorted.length) * 1000) / 10;
 }
 
-export function rating(pct: number): { label: string; tier: number } {
-	if (pct >= 99) return { label: "Legend", tier: 5 };
-	if (pct >= 95) return { label: "Champion", tier: 4 };
-	if (pct >= 85) return { label: "Race winner", tier: 3 };
-	if (pct >= 65) return { label: "Podium", tier: 2 };
-	if (pct >= 40) return { label: "Points", tier: 1 };
+/* ------------------------------------------------------------ best team --- */
+
+/**
+ * The highest total any valid team can score under `rules`, exactly: a knapsack over
+ * price in 0.5M steps, at most one season per driver, one captain, and the decade and
+ * nation rules tracked in its state. The rating measures a team against this, since
+ * random teams are so weak that beating nearly all of them proves little.
+ */
+export function bestScore(pool: Pool, rules: Rules): number {
+	const { data } = pool;
+	const B = Math.round(rules.budget * 2);
+	const K = rules.drivers;
+	const nat = rules.constraints.find((c) => c.kind === "nation");
+	const byDecade = rules.constraints.some((c) => c.kind === "decades");
+	const firstDecade = decade(data.from);
+	// extra state: drivers of the nation so far (capped at its minimum), or the decades used
+	const S = byDecade ? 1 << (decade(data.to) / 10 - firstDecade / 10 + 1) : nat?.kind === "nation" ? nat.min + 1 : 1;
+	const step = (tag: number, s: DriverSeason): number => {
+		if (byDecade) {
+			const bit = 1 << ((decade(s.y) - firstDecade) / 10);
+			return tag & bit ? -1 : tag | bit;
+		}
+		if (nat?.kind === "nation") return Math.min(nat.min, tag + (data.drivers[s.d]?.[1] === nat.nation ? 1 : 0));
+		return tag;
+	};
+	const popcount = (n: number) => {
+		let c = 0;
+		for (; n; n &= n - 1) c++;
+		return c;
+	};
+	// the tags reachable with k drivers
+	const tags = Array.from({ length: K + 1 }, (_, k) => Array.from({ length: S }, (_, t) => t).filter((t) => (byDecade ? popcount(t) === k : !nat || t <= k)));
+
+	// each driver's eligible seasons, without those another season of theirs beats on price and score
+	const groups = new Map<string, { w: number; v: number; s: DriverSeason }[]>();
+	for (const s of data.ds) {
+		if (driverIneligible(s, rules)) continue;
+		const list = groups.get(s.d) ?? [];
+		list.push({ w: Math.round(s.p * 2), v: quickScore(data, s), s });
+		groups.set(s.d, list);
+	}
+	const NEG = -1e9;
+	const at = (k: number, tag: number, c: number, cap: number) => ((k * S + tag) * (B + 1) + c) * 2 + cap;
+	const dp = new Float64Array((K + 1) * S * (B + 1) * 2).fill(NEG);
+	dp[at(0, 0, 0, 0)] = 0;
+	for (const list of groups.values()) {
+		const items = list.filter((a) => !list.some((b) => b !== a && b.w <= a.w && b.v >= a.v && (b.w < a.w || b.v > a.v) && (!byDecade || decade(b.s.y) === decade(a.s.y))));
+		// fewer drivers first is read before it's written, so a driver is picked at most once
+		for (let k = K - 1; k >= 0; k--)
+			for (const it of items)
+				for (const tag of tags[k]) {
+					const next = step(tag, it.s);
+					if (next < 0) continue;
+					for (let c = 0; c + it.w <= B; c++) {
+						const from = at(k, tag, c, 0);
+						const to = at(k + 1, next, c + it.w, 0);
+						const plain = dp[from];
+						if (plain > NEG) {
+							if (plain + it.v > dp[to]) dp[to] = plain + it.v;
+							if (plain + 2 * it.v > dp[to + 1]) dp[to + 1] = plain + 2 * it.v;
+						}
+						const capped = dp[from + 1];
+						if (capped > NEG && capped + it.v > dp[to + 1]) dp[to + 1] = capped + it.v;
+					}
+				}
+	}
+	// best full driver line-up for each budget left
+	const lineup = new Float64Array(B + 1).fill(NEG);
+	for (const tag of tags[K]) {
+		if (nat?.kind === "nation" && tag < nat.min) continue;
+		for (let c = 0; c <= B; c++) lineup[c] = Math.max(lineup[c], dp[at(K, tag, c, 0)], dp[at(K, tag, c, 1)]);
+	}
+	for (let c = 1; c <= B; c++) lineup[c] = Math.max(lineup[c], lineup[c - 1]);
+	let top = NEG;
+	for (const t of data.cs) {
+		if (teamIneligible(t, rules)) continue;
+		const left = B - Math.round(t.p * 2);
+		if (left >= 0 && lineup[left] > NEG) top = Math.max(top, lineup[left] + quickScore(data, t));
+	}
+	return top > NEG ? top : 0;
+}
+
+/** A score as a share of the best possible, 0..100. */
+export const ofBest = (score: number, best: number) => (best > 0 ? Math.max(0, Math.min(100, Math.round((score / best) * 1000) / 10)) : 0);
+
+/** Rating from a score's share of the best possible team (`ofBest`). */
+export function rating(pctOfBest: number): { label: string; tier: number } {
+	if (pctOfBest >= 95) return { label: "Legend", tier: 5 };
+	if (pctOfBest >= 88) return { label: "Champion", tier: 4 };
+	if (pctOfBest >= 78) return { label: "Race winner", tier: 3 };
+	if (pctOfBest >= 65) return { label: "Podium", tier: 2 };
+	if (pctOfBest >= 50) return { label: "Points", tier: 1 };
 	return { label: "Backmarker", tier: 0 };
 }
 
@@ -621,8 +707,9 @@ export function rulesSummary(data: FantasyData, rules: Rules): string[] {
 	return out;
 }
 
-export function shareText(pool: Pool, team: Team, result: TeamResult, pct: number, title: string): string {
-	const lines = [`Pitwall Fantasy: ${title}`, `${result.total.toLocaleString("en-GB")} pts, ${rating(pct).label} (beats ${Math.round(pct)}% of random teams)`];
+/** `pctOfBest` is the score's share of the best possible team (`ofBest`). */
+export function shareText(pool: Pool, team: Team, result: TeamResult, pctOfBest: number, title: string): string {
+	const lines = [`Pitwall Fantasy: ${title}`, `${result.total.toLocaleString("en-GB")} pts, ${rating(pctOfBest).label} (${Math.round(pctOfBest)}% of the best possible team)`];
 	for (const d of result.drivers) lines.push(`${d.captain ? "(C) " : ""}${pool.data.drivers[d.season.d]?.[0]} ${d.season.y}: ${d.points}`);
 	if (result.constructor) lines.push(`${pool.data.teams[result.constructor.season.t]?.[0]} ${result.constructor.season.y}: ${result.constructor.score.total}`);
 	lines.push(`Spent ${num1(teamCost(pool, team))}M`);

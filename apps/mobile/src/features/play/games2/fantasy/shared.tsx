@@ -4,7 +4,7 @@
 import { memo } from "react";
 import { View } from "react-native";
 import { gameStore } from "@pitwall/core/game/daily";
-import { DNF, DNS, DSQ, NC, type Pool, type Team } from "@pitwall/core/game/fantasy";
+import { bestScore, DNF, DNS, DSQ, NC, type Challenge, type Pool, type Team } from "@pitwall/core/game/fantasy";
 import { Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { num } from "@/lib/format";
@@ -17,6 +17,15 @@ export type Saved = { team: Team; locked: boolean };
 export type Best = Record<string, { score: number; pct: number; team: Team; date: string }>;
 
 export const money = (n: number) => `${num(Math.round(n * 10) / 10)}M`;
+
+const bests = new Map<string, number>();
+export const cachedBest = (c: Challenge) => bests.get(c.id) ?? null;
+/** The best possible score for a challenge, which the rating is measured against. Computed once per session (it can take a second on a phone). */
+export const bestFor = (pool: Pool, c: Challenge) => {
+	let b = bests.get(c.id);
+	if (b == null) bests.set(c.id, (b = bestScore(pool, c.rules)));
+	return b;
+};
 
 /** A nation's flag code (the file keeps nations by id). */
 export const nationFlag = (pool: Pool, nation: string | undefined) => (nation ? pool.data.nations[nation]?.[1] : undefined);
