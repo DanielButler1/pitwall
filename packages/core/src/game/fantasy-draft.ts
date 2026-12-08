@@ -11,13 +11,11 @@
 
 import {
 	addBlocker,
-	DRIVER_PRICE,
 	driverIneligible,
 	drawChallenge,
 	quickScore,
 	scoreTeam,
 	scoringFor,
-	TEAM_PRICE,
 	teamAddBlocker,
 	teamIneligible,
 	type Challenge,
@@ -122,11 +120,49 @@ export function pickBlocker(state: DraftState, pool: Pool, seat: number, id: str
 	const rules = state.setup.challenge.rules;
 	const team = teamOf(state, seat, pool);
 	const d = pool.ds.get(id);
-	if (d) return addBlocker(pool, team, rules, d);
-	const c = pool.cs.get(id);
-	if (!c) return "Unknown season";
-	if (team.constructor) return "You have a constructor";
-	return teamAddBlocker(pool, team, rules, c);
+	const c = d ? null : pool.cs.get(id);
+	if (!d && !c) return "Unknown season";
+	if (c && team.constructor) return "You have a constructor";
+	const why = d ? addBlocker(pool, team, rules, d) : teamAddBlocker(pool, team, rules, c!);
+	if (why) return why;
+	// in a draft the cheapest seasons may already be gone: keep enough for what's still on the board
+	const spent = team.drivers.reduce((a, x) => a + pool.ds.get(x)!.p, 0) + (team.constructor ? pool.cs.get(team.constructor)!.p : 0);
+	const left = rules.budget - spent - (d ?? c!).p;
+	const openDrivers = rules.drivers - team.drivers.length - (d ? 1 : 0);
+	const needTeam = !team.constructor && !c;
+	const own = new Set([...team.drivers.map((x) => pool.ds.get(x)!.d), ...(d ? [d.d] : [])]);
+	const board = boardPrices(state, pool);
+	let need = needTeam ? (board.teams.find((t) => t.id !== id)?.p ?? Infinity) : 0;
+	for (let i = 0, n = 0; n < openDrivers && i < board.drivers.length; i++) {
+		if (own.has(board.drivers[i].d) || board.drivers[i].id === id) continue;
+		need += board.drivers[i].p;
+		n++;
+	}
+	if (openDrivers > board.drivers.length) need = Infinity;
+	return left < need ? "Leaves too little for the rest of the team" : null;
+}
+
+const boardCache = new WeakMap<DraftState, { drivers: { id: string; d: string; p: number }[]; teams: { id: string; p: number }[] }>();
+/** The seasons still on the board under the draft's rules, cheapest first (the cheapest season of each driver only). */
+function boardPrices(state: DraftState, pool: Pool) {
+	let b = boardCache.get(state);
+	if (!b) {
+		const rules = state.setup.challenge.rules;
+		const taken = takenBy(state);
+		const byDriver = new Map<string, { id: string; d: string; p: number }>();
+		for (const s of pool.data.ds) {
+			if (taken.has(s.id) || driverIneligible(s, rules)) continue;
+			const prev = byDriver.get(s.d);
+			if (!prev || s.p < prev.p) byDriver.set(s.d, { id: s.id, d: s.d, p: s.p });
+		}
+		const drivers = [...byDriver.values()].sort((a, b) => a.p - b.p);
+		const teams = pool.data.cs
+			.filter((s) => !taken.has(s.id) && !teamIneligible(s, rules))
+			.map((s) => ({ id: s.id, p: s.p }))
+			.sort((a, b) => a.p - b.p);
+		boardCache.set(state, (b = { drivers, teams }));
+	}
+	return b;
 }
 
 /** Does `seat` have any legal pick left? */
@@ -323,5 +359,3 @@ export function draftShareText(state: DraftState, pool: Pool, title: string): st
 
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
-/** The cheapest price a seat's open slots can cost (for "leaves too little" hints). */
-export const minimumFor = (drivers: number, constructor: boolean) => drivers * DRIVER_PRICE.min + (constructor ? TEAM_PRICE.min : 0);

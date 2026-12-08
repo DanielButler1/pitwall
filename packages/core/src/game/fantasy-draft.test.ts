@@ -78,6 +78,16 @@ test("a full draft: every team complete, legal and distinct, and it replays exac
 		}
 });
 
+test("nobody is left without a legal pick, careless or careful", () => {
+	const pricey = (state: DraftState) => [...data.ds, ...data.cs].filter((s) => !pickBlocker(state, pool, 0, s.id)).sort((a, b) => b.p - a.p)[0].id;
+	for (let seed = 1000; seed < 1012; seed++)
+		for (const pick of [humanPick, pricey]) {
+			let s = newDraft(practiceDraft(data, seed, 1), pool);
+			while (!isOver(s)) s = onTheClock(s) === 0 ? makePick(s, pool, pick(s)) : playRivals(s, pool);
+			assert.deepEqual(s.picks.filter((p) => !p.id), [], `practice ${seed}: a seat had to pass`);
+		}
+});
+
 test("taken seasons are blocked, and rivals only make legal picks", () => {
 	const setup = { ...practiceDraft(data, 3, 1), seat: 1 };
 	let s = newDraft(setup, pool);

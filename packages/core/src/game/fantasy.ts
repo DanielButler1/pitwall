@@ -497,12 +497,30 @@ export function addBlocker(pool: Pool, team: Team, rules: Rules, s: DriverSeason
 	}
 	const left = rules.budget - teamCost(pool, team) - s.p;
 	if (left < 0) return `Over budget by ${num1(-left)}M`;
-	if (left < reserve(rules.drivers - picks.length - 1, !team.constructor)) return "Leaves too little for the rest of the team";
+	if (left < reserve(pool, rules, rules.drivers - picks.length - 1, !team.constructor)) return "Leaves too little for the rest of the team";
 	return null;
 }
 
-/** The least the open slots can cost. */
-const reserve = (drivers: number, constructor: boolean) => drivers * DRIVER_PRICE.min + (constructor ? TEAM_PRICE.min : 0);
+const cheapestCache = new WeakMap<Pool, WeakMap<Rules, { driver: number; team: number }>>();
+/** The cheapest driver-season and constructor-season these rules allow (not the global minimum: a narrow era may have no constructor at 3M). */
+function cheapest(pool: Pool, rules: Rules): { driver: number; team: number } {
+	let byRules = cheapestCache.get(pool);
+	if (!byRules) cheapestCache.set(pool, (byRules = new WeakMap()));
+	let c = byRules.get(rules);
+	if (!c) {
+		let driver = Infinity;
+		let team = Infinity;
+		for (const s of pool.data.ds) if (s.p < driver && !driverIneligible(s, rules)) driver = s.p;
+		for (const s of pool.data.cs) if (s.p < team && !teamIneligible(s, rules)) team = s.p;
+		byRules.set(rules, (c = { driver: Number.isFinite(driver) ? driver : DRIVER_PRICE.min, team: Number.isFinite(team) ? team : TEAM_PRICE.min }));
+	}
+	return c;
+}
+/** The least the open slots can cost under these rules. */
+const reserve = (pool: Pool, rules: Rules, drivers: number, constructor: boolean) => {
+	const c = cheapest(pool, rules);
+	return drivers * c.driver + (constructor ? c.team : 0);
+};
 
 export function teamAddBlocker(pool: Pool, team: Team, rules: Rules, s: TeamSeason): string | null {
 	const why = teamIneligible(s, rules);
@@ -510,7 +528,7 @@ export function teamAddBlocker(pool: Pool, team: Team, rules: Rules, s: TeamSeas
 	const current = team.constructor ? (pool.cs.get(team.constructor)?.p ?? 0) : 0;
 	const left = rules.budget - teamCost(pool, team) + current - s.p;
 	if (left < 0) return `Over budget by ${num1(-left)}M`;
-	if (left < reserve(rules.drivers - team.drivers.length, false)) return "Leaves too little for the rest of the team";
+	if (left < reserve(pool, rules, rules.drivers - team.drivers.length, false)) return "Leaves too little for the rest of the team";
 	return null;
 }
 

@@ -5,6 +5,7 @@ import { hydrate, indexData } from "../f1/dataset.ts";
 import { carFor, deriveRatings, dnfAt, skillAt } from "../sim/ratings.ts";
 import {
 	addBlocker,
+	teamAddBlocker,
 	bestScore,
 	buildFantasyData,
 	dailyChallenge,
@@ -222,6 +223,20 @@ test("dream race is deterministic and full", () => {
 	const eq = simulateDream(pool, team, { ...DREAM_DEFAULTS, cars: "equal", seed: 3 });
 	const rank = (id: string) => eq.standings.findIndex((s) => s.id === id);
 	assert.ok(rank("logan-sargeant@2023") > rank("ayrton-senna@1988"));
+});
+
+test("whatever you pick first, a team can always be finished (the reserve uses the rules' cheapest seasons)", () => {
+	for (const c of DAYS) {
+		// the priciest legal driver each time, then the constructor
+		let team: Team = { ...EMPTY_TEAM };
+		while (team.drivers.length < c.rules.drivers) {
+			const next = data.ds.filter((s) => !team.drivers.includes(s.id) && !addBlocker(pool, team, c.rules, s)).sort((a, b) => b.p - a.p)[0];
+			assert.ok(next, `${c.id}: no legal driver with ${team.drivers.length} picked`);
+			team = { ...team, drivers: [...team.drivers, next.id] };
+		}
+		const constructor = data.cs.find((s) => !teamAddBlocker(pool, team, c.rules, s));
+		assert.ok(constructor, `${c.id}: five drivers in, no constructor left that fits`);
+	}
 });
 
 test("picks always leave enough budget to finish the team", () => {
