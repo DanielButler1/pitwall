@@ -20,14 +20,15 @@ import {
 	pickOrder,
 	practiceDraft,
 	RIVALS,
-	rivalPick,
+	rivalMove,
+	seasonLabel,
 	seatName,
 	teamOf,
 	type DraftSetup,
 	type DraftState,
 } from "@pitwall/core/game/fantasy-draft";
 import { Flag } from "@/components/f1";
-import { Badge, Button, Section, Segmented, Text } from "@/components/ui";
+import { Badge, Button, Section, Segmented, Text, toast } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { num } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
@@ -77,9 +78,14 @@ export function DraftGame({ pool, today }: { pool: Pool; today: string }) {
 	useEffect(() => {
 		if (!state || clock == null || clock === 0) return;
 		const t = setTimeout(() => {
-			const id = rivalPick(state, pool);
-			if (id) save({ state: makePick(state, pool, id), scored: false });
-			if (id && onTheClock(makePick(state, pool, id)) === 0) haptic("selection");
+			const move = rivalMove(state, pool);
+			if (!move) return;
+			const next = makePick(state, pool, move.id);
+			save({ state: next, scored: false });
+			if (move.blocked) {
+				haptic("bump");
+				toast(`${seatName(state.setup, clock)} took ${seasonLabel(pool, move.id)} to keep it from you`);
+			} else if (onTheClock(next) === 0) haptic("selection");
 		}, RIVAL_DELAY);
 		return () => clearTimeout(t);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
