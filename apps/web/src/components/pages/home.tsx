@@ -24,7 +24,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import Link from "next/link";
+import Link from "@/lib/navigation";
 import type { HomeResult, HomeView, TitleFight } from "@pitwall/core/f1/views";
 import type { MilestoneWatch } from "@pitwall/core/f1/milestones";
 import type { OnThisDayItem, OnThisDayView } from "@pitwall/core/f1/diary";

@@ -118,8 +118,8 @@ function search(db: Db, query: string, kind?: SearchEntry[0], limit = 10) {
 }
 
 /** A race's lap file, compacted for the AI: pit stops always, lap-by-lap positions and times on request. */
-function raceLaps(raceId: number, includeLaps: boolean) {
-	const file = getRaceLaps(raceId);
+async function raceLaps(raceId: number, includeLaps: boolean) {
+	const file = await getRaceLaps(raceId);
 	if (!file) return null;
 	const pitStops = (file.pitStops ?? []).map(([driverId, stop, lap, ms]) => ({ driverId, stop, lap, durationMs: ms }));
 	if (!includeLaps) return { pitStops };
@@ -244,7 +244,7 @@ export function createPitwallServer(): McpServer {
 			const race = findRace(db, year, round);
 			if (!view || !race) return notFound(`race (${year} round ${round})`);
 			const { lapData: _chart, ...rest } = view as typeof view & { lapData?: unknown };
-			return ok({ url: url(`/races/${year}/${round}`), ...rest, lapData: raceLaps(race.id, include_laps ?? false), source });
+			return ok({ url: url(`/races/${year}/${round}`), ...rest, lapData: await raceLaps(race.id, include_laps ?? false), source });
 		},
 	);
 
@@ -380,7 +380,7 @@ export function createPitwallServer(): McpServer {
 			inputSchema: {},
 			annotations: READ_ONLY,
 		},
-		async () => ({ content: [{ type: "text", text: `${describeSchema(db)}\n\n-- Source: ${f1db}${jolpica ? `; laps_led: ${jolpica}` : ""}` }] }),
+		async () => ({ content: [{ type: "text", text: `${await describeSchema()}\n\n-- Source: ${f1db}${jolpica ? `; laps_led: ${jolpica}` : ""}` }] }),
 	);
 
 	server.registerTool(
@@ -394,7 +394,7 @@ export function createPitwallServer(): McpServer {
 		},
 		async ({ sql, max_rows }) => {
 			try {
-				return ok({ ...runSql(db, sql, max_rows ?? 200), source });
+				return ok({ ...await runSql(sql, max_rows ?? 200), source });
 			} catch (e) {
 				return fail(`SQL error: ${e instanceof Error ? e.message : String(e)}`);
 			}

@@ -1,13 +1,11 @@
 // Shown for addresses that don't exist and for pages that call notFound() (an unknown driver, race or season).
 
-import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/lib/navigation";
 import { SearchX } from "lucide-react";
 import { Page } from "@/components/f1";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
-export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
 	return (

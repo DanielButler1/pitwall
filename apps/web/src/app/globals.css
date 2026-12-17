@@ -2,6 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+@font-face { font-family: Montserrat; src: url("../../assets/fonts/Montserrat-Regular.ttf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Montserrat; src: url("../../assets/fonts/Montserrat-SemiBold.ttf"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Montserrat; src: url("../../assets/fonts/Montserrat-Bold.ttf"); font-weight: 700; font-display: swap; }
+:root { --font-montserrat: Montserrat; }
+
 @custom-variant dark (&:is(.dark *));
 
 /* Theme tokens: shadcn defaults with F1 red (`--f1`) as primary plus podium and universe colours. */

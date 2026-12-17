@@ -3,7 +3,7 @@
 import {
 	CalendarDays, Database, Flag, GitCompareArrows, Gauge, ListOrdered, Lock, Medal, Search, ShieldCheck, Sparkles, Timer, Trophy, User, Users, Zap,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/lib/navigation";
 import { Page, PageHeader, Section, StatCard, num } from "../f1";
 import { Badge } from "../ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";

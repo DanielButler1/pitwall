@@ -1,34 +1,43 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { env } from "cloudflare:workers";
 import { entityCard, type CardKind } from "@pitwall/core/f1/cards";
 import { hydrate, indexData, type Db } from "@pitwall/core/f1/dataset";
 import { describeEntity } from "@pitwall/core/f1/describe";
 import type { RaceLapFile } from "@pitwall/core/f1/laps";
 import { factIndex, unpackFacts, type FactIndex, type PackedFacts } from "@pitwall/core/f1/race-facts";
 
-let db: Db | undefined;
+export async function asset(path: string) {
+	const response = await env.ASSETS.fetch(new Request("https://assets.invalid" + path));
+	if (!response.ok) throw new Error("Asset unavailable: " + path);
+	return response;
+}
 
-/** The real-history Db, loaded once per server process from data/f1.json. */
+let db: Db | undefined;
+let index: FactIndex | undefined;
+
+// Cache only resolved data. In-flight I/O belongs to the current Worker request.
+export async function loadDataset() {
+	if (db) return;
+	const [data, facts] = await Promise.all(["/data/f1.json", "/data/facts.json"].map(async (path) => (await asset(path)).json()));
+	const next = indexData(hydrate(data));
+	index = unpackFacts(next, facts as PackedFacts) ?? factIndex(next);
+	db = next;
+}
+
 export function getDb(): Db {
-	db ??= indexData(hydrate(JSON.parse(readFileSync(join(process.cwd(), "data", "f1.json"), "utf8"))));
+	if (!db) throw new Error("Dataset not loaded");
 	return db;
 }
 
-/** A race's lap chart and pit stops (data/laps/<raceId>.json, from Jolpica), or null when there are none. */
-export function getRaceLaps(raceId: number): RaceLapFile | null {
-	const file = join(process.cwd(), "data", "laps", `${Math.trunc(raceId)}.json`);
-	if (!existsSync(file)) return null;
-	return JSON.parse(readFileSync(file, "utf8")) as RaceLapFile;
+export function getFactIndex(): FactIndex {
+	if (!index) throw new Error("Facts not loaded");
+	return index;
 }
 
-let index: FactIndex | undefined;
-
-/** Every race's facts (data/facts.json, from the data build), worked out here only if the file is missing or stale. */
-export function getFactIndex(): FactIndex {
-	if (index) return index;
-	const file = join(process.cwd(), "data", "facts.json");
-	index = (existsSync(file) ? unpackFacts(getDb(), JSON.parse(readFileSync(file, "utf8")) as PackedFacts) : null) ?? factIndex(getDb());
-	return index;
+export async function getRaceLaps(raceId: number): Promise<RaceLapFile | null> {
+	const response = await env.ASSETS.fetch(new Request("https://assets.invalid/data/laps/" + Math.trunc(raceId) + ".json"));
+	if (response.status === 404) return null;
+	if (!response.ok) throw new Error("Lap data unavailable");
+	return response.json();
 }
 
 /** A page's meta description from its entity's card, or undefined (the site-wide one) when there is none. */

@@ -49,7 +49,7 @@ jobs:
         run: pnpm test
       - name: Build the site
         if: steps.check.outputs.changed == 'true'
-        run: pnpm --filter @pitwall/web exec next build
+        run: pnpm --filter @pitwall/web sql:build && pnpm --filter @pitwall/web exec vite build
 
       - name: Commit the new pins
         if: steps.check.outputs.changed == 'true'

@@ -5,7 +5,7 @@
 // and builds the comparison itself.
 
 import { useEffect, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/lib/navigation";
 import { CircleAlert } from "lucide-react";
 import { compareQuery, compareView } from "@pitwall/core/f1/compare";
 import { useBaseDb } from "@/lib/universe/use-universe";

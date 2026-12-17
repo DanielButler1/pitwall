@@ -4,8 +4,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createPitwallServer } from "@/lib/mcp/server";
 
-export const runtime = "nodejs";
-export const maxDuration = 30;
+
 
 // browser-based clients (e.g. the MCP Inspector) call it cross-origin
 const CORS = {

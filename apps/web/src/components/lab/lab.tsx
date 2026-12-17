@@ -2,8 +2,8 @@
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "@/lib/navigation";
+import { useRouter, useSearchParams } from "@/lib/navigation";
 import { toast } from "sonner";
 import { ArrowRight, BookmarkPlus, ChevronRight, Copy, FileInput, FlaskConical, GitCompareArrows, Inbox, Lightbulb, Orbit, Plus, Sparkles, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
