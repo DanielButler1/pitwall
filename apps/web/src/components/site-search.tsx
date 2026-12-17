@@ -9,7 +9,7 @@
 // has already applied (see publishActiveUniverse), and results stay inside it.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/navigation";
 import { CalendarDays, CircleAlert, Cog, Flag as FlagIcon, Globe, MapPin, Search, Sparkles, Trophy, User, Users } from "lucide-react";
 import type { SearchEntry, SearchKind } from "@pitwall/core/f1/views";
 import { universeSearchEntries } from "@pitwall/core/universe/search";

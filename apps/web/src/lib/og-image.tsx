@@ -1,60 +1,23 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { ImageResponse } from "next/og";
+import { ImageResponse } from "@cf-wasm/og/workerd";
 import { SITE_URL } from "./site";
 import { OG_SIZE } from "./static-og";
-export { OG_SIZE, OG_CONTENT_TYPE } from "./static-og";
-
-/**
- * The picture shown when a page is shared (WhatsApp, Discord, iMessage, X) or in some search results: the logo,
- * what the page is, and a row of its numbers. Race, driver and season images are written to public/social at build
- * time. The remaining opengraph-image.tsx files and /og routes use this renderer through Next.js.
- */
+import icon from "@/app/icon.svg?raw";
 
 const RED = "#dc2626";
 const MUTED = "#71717a";
-
-const font = (file: string, weight: 400 | 600 | 700) => ({
-	name: "Montserrat",
-	weight,
-	style: "normal" as const,
-	data: readFileSync(join(process.cwd(), "assets", "fonts", `Montserrat-${file}.ttf`)),
-});
+const svg = (text: string) => "data:image/svg+xml;base64," + Buffer.from(text).toString("base64");
+const logo = () => svg(icon);
+const flags = import.meta.glob<string>("../../node_modules/flag-icons/flags/4x3/*.svg", {query:"?raw",import:"default",eager:true});
+function flag(iso?: string | null) {
+ const data = flags["../../node_modules/flag-icons/flags/4x3/" + iso?.toLowerCase() + ".svg"];
+ return data ? svg(data) : undefined;
+}
+const files = import.meta.glob<string>("../../assets/fonts/*.ttf", { query:"?inline",import:"default",eager:true });
+function font(file: string, weight: 400 | 600 | 700) {
+ const encoded = files["../../assets/fonts/Montserrat-" + file + ".ttf"].split(",")[1];
+ return { name:"Montserrat", weight, style:"normal" as const, data:Uint8Array.from(Buffer.from(encoded,"base64")).buffer };
+}
 let fonts: ReturnType<typeof font>[] | undefined;
-
-const svg = (text: string) => `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-const logo = () => svg(readFileSync(join(process.cwd(), "src", "app", "icon.svg"), "utf8"));
-
-// Found on first use, never when this module loads: pages import it too (for their share picture's address), and a
-// page rendered on demand must not fail because a flag folder isn't where it was at build time.
-let flags: string | null | undefined;
-function flagsDir(): string | null {
-	if (flags !== undefined) return flags;
-	flags = null;
-	try {
-		// resolved like an import, so it works however node_modules is laid out
-		flags = join(createRequire(join(process.cwd(), "package.json")).resolve("flag-icons/package.json"), "..", "flags", "4x3");
-	} catch {
-		// a deployment keeps only the traced files (next.config.ts), under pnpm's store, without the package link
-		const store = join(process.cwd(), "..", "..", "node_modules", ".pnpm");
-		const dir = existsSync(store) ? readdirSync(store).find((d) => d.startsWith("flag-icons@")) : undefined;
-		if (dir) flags = join(store, dir, "node_modules", "flag-icons", "flags", "4x3");
-	}
-	return flags;
-}
-
-/** A country's flag (ISO alpha-2) as an image, or undefined when there's none. */
-function flag(iso: string | null | undefined): string | undefined {
-	const dir = flagsDir();
-	if (!iso || !dir) return undefined;
-	try {
-		return svg(readFileSync(join(dir, `${iso.toLowerCase()}.svg`), "utf8"));
-	} catch {
-		return undefined;
-	}
-}
-
 /** One of the numbers along the bottom: "Wins" 105, with a note under it. */
 export type OgStat = { label: string; value: string | number; note?: string | null };
 
@@ -95,7 +58,6 @@ export function ogImage({
 				}}
 			>
 				<div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-					{/* eslint-disable-next-line @next/next/no-img-element -- rendered to a PNG, not a page */}
 					<img src={logo()} width={64} height={64} alt="" />
 					<div style={{ display: "flex", flexDirection: "column" }}>
 						<span style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.04em" }}>Pitwall</span>
@@ -108,7 +70,6 @@ export function ogImage({
 					{section && <span style={{ fontSize: 28, fontWeight: 600, color: RED, letterSpacing: "-0.02em" }}>{section}</span>}
 					<div style={{ display: "flex", alignItems: "center", marginTop: 14 }}>
 						{flagSrc && (
-							// eslint-disable-next-line @next/next/no-img-element -- rendered to a PNG, not a page
 							<img
 								src={flagSrc}
 								width={Math.round(titleSize * 0.8)}
@@ -154,10 +115,7 @@ export function ogImage({
 		{
 			...OG_SIZE,
 			fonts,
-			// ImageResponse defaults to "max-age=0, must-revalidate", which the cached picture keeps: Vercel's edge then
-			// treats it as stale at once and draws it again (an ISR write) every few seconds while it's being asked for.
-			// Like the pages, a picture only changes with a new deployment, so the edge may keep it until then.
-			headers: { "cache-control": "public, max-age=0, s-maxage=31536000" },
+ headers: { "cache-control": "public, max-age=0, s-maxage=3600" },
 		},
 	);
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/lib/navigation";
+import { useRouter } from "@/lib/navigation";
 import { toast } from "sonner";
 import { CircleAlert, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";

@@ -4,7 +4,7 @@ import { completedRaces, isStart } from "@pitwall/core/f1/dataset";
 import { getDb } from "@/lib/server";
 import { driverCareers, constructorCareers } from "@pitwall/core/f1/stats";
 
-export const dynamic = "force-dynamic";
+
 
 const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 

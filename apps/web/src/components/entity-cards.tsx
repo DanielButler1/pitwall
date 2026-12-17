@@ -8,8 +8,8 @@
 // inside a universe the cards are computed from the universe's own results.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import Link from "@/lib/navigation";
+import { usePathname } from "@/lib/navigation";
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import { Timer, Trophy } from "lucide-react";
 import type {

@@ -177,5 +177,6 @@ const SECTIONS: Record<string, { title: string; detail: string }> = {
 
 /** The share picture for a list or tool page ("drivers", "records"…). */
 export function sectionOgImage(path: keyof typeof SECTIONS) {
-	return ogImage({ ...SECTIONS[path], stats: path === "lab" || path === "play" || path === "u" ? [] : ogTotals() });
+	if (!Object.hasOwn(SECTIONS, path)) return new Response("Not found", {status:404});
+ return ogImage({ ...SECTIONS[path], stats: path === "lab" || path === "play" || path === "u" ? [] : ogTotals() });
 }

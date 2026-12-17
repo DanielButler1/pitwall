@@ -6,7 +6,7 @@
 // against the page's own Db: the universe's when there is one, else real history.
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/navigation";
 import { ArrowRight, Calculator, ChevronUp, Orbit, SlidersHorizontal, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";

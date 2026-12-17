@@ -2,7 +2,7 @@
 // website; browser storage only; the Android app's ads (AdMob) and "Remove ads" purchase (Google Play, RevenueCat).
 // Update UPDATED and the text together whenever any of that changes.
 
-import Link from "next/link";
+import Link from "@/lib/navigation";
 import { Page, PageHeader } from "../f1";
 
 const UPDATED = "16 November 2026";
@@ -59,9 +59,9 @@ export function PrivacyPage() {
 						site.
 					</li>
 					<li>
-						<strong>Hosting logs.</strong> The site is hosted by Vercel. Like any web host, it records basic details of each request so it
+						<strong>Hosting logs.</strong> The site is hosted by Cloudflare. Like any web host, it records basic details of each request so it
 						can serve and protect the site: your IP address, the address you asked for, the time, your browser&apos;s user agent and the page
-						that linked you. Vercel keeps these logs for a limited time. We use them only to keep the site running and secure, never to
+						that linked you. Cloudflare keeps these logs for a limited time. We use them only to keep the site running and secure, never to
 						profile you.
 					</li>
 					<li>
@@ -118,7 +118,7 @@ export function PrivacyPage() {
 			<section>
 				<h2>Who else receives it</h2>
 				<ul>
-					<li>Vercel, our host.</li>
+					<li>Cloudflare, our host.</li>
 					<li>Google, for ads in the Android app and for Google Play purchases.</li>
 					<li>RevenueCat, which manages the ad-free purchase.</li>
 				</ul>

@@ -2,7 +2,7 @@
 
 // Shown in place of a page that failed to render, inside the site header and footer.
 
-import Link from "next/link";
+import Link from "@/lib/navigation";
 import { CircleAlert, RotateCw } from "lucide-react";
 import { Page } from "@/components/f1";
 import { Button, buttonVariants } from "@/components/ui/button";

@@ -23,3 +23,8 @@ apps/mobile/ios/
 apps/mobile/.expo/
 apps/mobile/dist/
 *.apk
+
+apps/web/dist/
+apps/web/.wrangler/
+apps/web/.tanstack/
+apps/web/data/pitwall.sqlite

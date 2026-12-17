@@ -5,7 +5,7 @@
 // cumulative progression chart.
 
 import { useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter } from "@/lib/navigation";
 import { Plus, X } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COMPARE_MAX, type CompareEntity, type ProgressPoint } from "@pitwall/core/f1/compare";

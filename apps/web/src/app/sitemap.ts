@@ -1,10 +1,8 @@
-import type { MetadataRoute } from "next";
 import { getDb } from "@/lib/server";
 import { staticParams } from "@/lib/static-params";
 import { SITE_URL } from "@/lib/site";
 
-// Every public page: the fixed sections, the games and each prerendered profile, season,
-// race, record and diary day. Built once per deployment, like the pages themselves.
+// Public routes derived from the dataset bundled with this release.
 
 const SECTIONS = [
 	"",
@@ -29,7 +27,7 @@ const SECTIONS = [
 ];
 const GAMES = ["guess", "career", "grid", "chain", "constructor", "circuit", "race", "lap-chart", "name-the-grid", "predict", "higher-lower", "season", "fantasy"];
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default function sitemap() {
 	const p = staticParams;
 	const paths = [
 		...SECTIONS,
