@@ -69,7 +69,6 @@ function LapChart({
 	refs,
 	grid,
 	finish,
-	initial,
 	neutralised = [],
 }: {
 	styles: Map<string, LapStyle>;
@@ -77,12 +76,11 @@ function LapChart({
 	refs: Map<string, DriverRef>;
 	grid: Map<string, number>;
 	finish: Map<string, string>;
-	initial: string[];
 	neutralised?: Neutralisation[];
 }) {
 	const neutralColours = useNeutralColours();
 	const open = useOpen();
-	const [selected, setSelected] = useState(() => initial.filter((d) => session.drivers.includes(d)));
+	const [selected, setSelected] = useState(session.drivers);
 	const colourOf = (id: string) => selected.includes(id) ? (styles.get(id)?.colour ?? fallbackColour) : null;
 	const laps = Math.max(0, ...session.positions.map((p) => p.length));
 	const field = Math.max(session.drivers.length, ...session.positions.flat().map((p) => p ?? 0));
@@ -274,7 +272,6 @@ export function LapChartPanel({
 	results,
 	sprint,
 	sprintAvailable,
-	highlight,
 	neutralised,
 }: {
 	year: number;
@@ -282,7 +279,6 @@ export function LapChartPanel({
 	results: ResultRow[];
 	sprint: ResultRow[];
 	sprintAvailable: boolean;
-	highlight: string[];
 	neutralised?: Neutralisation[];
 }) {
 	const query = useRaceLaps(raceId);
@@ -313,9 +309,9 @@ export function LapChartPanel({
 				/>
 			) : null}
 			{which === "sprint" && sprintSession ? (
-				<LapChart styles={styles} key="sprint" session={sprintSession} refs={refs} grid={maps.sGrid} finish={maps.sFinish} initial={sprint[0] ? [sprint[0].driver.id] : highlight} />
+				<LapChart styles={styles} key={raceId + "-sprint"} session={sprintSession} refs={refs} grid={maps.sGrid} finish={maps.sFinish} />
 			) : (
-				<LapChart styles={styles} key="race" session={race} refs={refs} grid={maps.grid} finish={maps.finish} initial={highlight} neutralised={neutralised} />
+				<LapChart styles={styles} key={raceId + "-race"} session={race} refs={refs} grid={maps.grid} finish={maps.finish} neutralised={neutralised} />
 			)}
 		</View>
 	);

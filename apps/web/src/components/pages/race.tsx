@@ -486,7 +486,6 @@ export function RacePage({
 								sprintGrid={gridOf(view.sprint)}
 								sprintFinish={finishOf(view.sprint)}
 								sprintAvailable={lapData.sprintChart}
-								highlight={winner ? [winner.driver.id] : []}
 								neutralised={view.notes?.neutralised}
 							/>
 						</TabsContent>

@@ -307,7 +307,7 @@ export function RaceScreen() {
 						) : current === "qualifying" ? (
 							<Qualifying view={view} />
 						) : current === "laps" ? (
-							<LapChartPanel year={view.race.year} raceId={view.raceId} results={view.results} sprint={view.sprint} sprintAvailable={view.lapData?.sprintChart ?? false} highlight={winner ? [winner.driver.id] : []} neutralised={view.notes?.neutralised} />
+							<LapChartPanel year={view.race.year} raceId={view.raceId} results={view.results} sprint={view.sprint} sprintAvailable={view.lapData?.sprintChart ?? false} neutralised={view.notes?.neutralised} />
 						) : (
 							<StrategyPanel raceId={view.raceId} results={view.results} year={view.race.year} neutralised={view.notes?.neutralised} />
 						)}

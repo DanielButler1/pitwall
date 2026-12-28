@@ -150,7 +150,6 @@ function LapChart({
 	refs,
 	grid,
 	finish,
-	initial,
 	neutralised = [],
 }: {
 	styles: Map<string, LapStyle>;
@@ -159,11 +158,10 @@ function LapChart({
 	grid: Map<string, number>;
 	/** Classified result per driver ("1", "DNF"…). */
 	finish: Map<string, string>;
-	initial: string[];
 	/** Safety cars, virtual safety cars and red flags, drawn as bands. */
 	neutralised?: Neutralisation[];
 }) {
-	const [selected, setSelected] = useState<string[]>(initial.filter((d) => session.drivers.includes(d)));
+	const [selected, setSelected] = useState(session.drivers);
 	const [inspected, setInspected] = useState<number | null>(null);
 	const [hovered, setHovered] = useState<string | null>(null);
 	const laps = Math.max(0, ...session.positions.map((p) => p.length));
@@ -361,7 +359,6 @@ export function LapChartPanel({
 	sprintGrid,
 	sprintFinish,
 	sprintAvailable,
-	highlight,
 	neutralised,
 }: {
 	styles: Map<string, LapStyle>;
@@ -375,7 +372,6 @@ export function LapChartPanel({
 	sprintGrid: Record<string, number>;
 	sprintFinish: Record<string, string>;
 	sprintAvailable: boolean;
-	highlight: string[];
 }) {
 	const { loading, data } = useRaceLaps(raceId, initial);
 	const [which, setWhich] = useState<"race" | "sprint">("race");
@@ -397,9 +393,9 @@ export function LapChartPanel({
 				</ToggleGroup>
 			)}
 			{which === "sprint" && sprint ? (
-				<LapChart styles={styles} key="sprint" session={sprint} refs={refs} grid={sGrid} finish={sFinish} initial={sprintDrivers.slice(0, 1).map((d) => d.id)} />
+				<LapChart styles={styles} key={raceId + "-sprint"} session={sprint} refs={refs} grid={sGrid} finish={sFinish} />
 			) : (
-				<LapChart styles={styles} key="race" session={race} refs={refs} grid={raceGrid} finish={raceFinish} initial={highlight} neutralised={neutralised} />
+				<LapChart styles={styles} key={raceId + "-race"} session={race} refs={refs} grid={raceGrid} finish={raceFinish} neutralised={neutralised} />
 			)}
 		</div>
 	);
