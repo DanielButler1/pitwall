@@ -1,21 +1,21 @@
 // Many lines, a few picked out: the championship progression and the lap chart. The kit's LineChart
 // draws every series in its own colour and its bubble lists them in series order; these charts need
-// twenty muted lines with up to three highlighted on top, end-of-line names, a reversed axis for
+// muted lines with selected drivers highlighted on top, end-of-line names, a reversed axis for
 // positions, and a readout sorted by position, so they get their own small SVG chart. Same
 // interaction as the kit: press and hold, then drag to read a point (a light tick per step); screen
 // readers step through it as an adjustable element.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { type AccessibilityActionEvent, View } from "react-native";
+import { type AccessibilityActionEvent, Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 import { useCSSVariable } from "uniwind";
-import { useToneColor } from "@/components/ui";
+import { Text, useToneColor } from "@/components/ui";
 import { INSPECT_HOLD_MS } from "@/components/charts";
 import { linePath } from "@/components/chartMath";
 import { haptic } from "@/lib/haptics";
 
-/** How many lines can be highlighted at once (as on the website). */
+/** Highlight limit for championship progression. */
 export const HIGHLIGHTS = 3;
 
 /** The highlight colours, in a fixed order: F1 red, blue, gold. */
@@ -43,6 +43,7 @@ export type ChartLine = {
 	values: (number | null)[];
 	/** Null draws the line in muted ink. */
 	colour: string | null;
+	dash?: string;
 	/** Name at the end of a highlighted line. */
 	label?: string;
 };
@@ -63,6 +64,7 @@ export function HighlightChart({
 	xTicks,
 	height = 300,
 	endLabels = true,
+	readoutBelow = false,
 	readout,
 	label,
 	describe,
@@ -81,6 +83,7 @@ export function HighlightChart({
 	xTicks: number[];
 	height?: number;
 	endLabels?: boolean;
+	readoutBelow?: boolean;
 	/** The readout shown while a point is read. */
 	readout: (index: number) => ReactNode;
 	label: string;
@@ -163,10 +166,10 @@ export function HighlightChart({
 				onFinalize: () => {
 					if (selected.current == null) return;
 					selected.current = null;
-					setActive(null);
+					if (!readoutBelow) setActive(null);
 				},
 			};
-		}, []),
+		}, [readoutBelow]),
 	);
 
 	const step = (event: AccessibilityActionEvent) => {
@@ -174,12 +177,12 @@ export function HighlightChart({
 		if (!dir || count <= 0) return;
 		setActive((a) => (a == null ? (dir === 1 ? 0 : count - 1) : Math.max(0, Math.min(count - 1, a + dir))));
 		clearTimeout(a11yTimer.current);
-		a11yTimer.current = setTimeout(() => setActive(null), A11Y_READOUT_MS);
+		if (!readoutBelow) a11yTimer.current = setTimeout(() => setActive(null), A11Y_READOUT_MS);
 	};
 
 	const activeX = active != null ? scaleX(active) : null;
 
-	return (
+	const chart = (
 		<GestureDetector gesture={gesture}>
 			<View
 				style={{ height }}
@@ -228,6 +231,7 @@ export function HighlightChart({
 									key={line.key}
 									d={d}
 									stroke={line.colour ?? muted}
+									strokeDasharray={line.dash}
 									strokeOpacity={line.colour ? 1 : 0.3}
 									strokeWidth={line.colour ? 2.5 : 1.5}
 									fill="none"
@@ -250,7 +254,7 @@ export function HighlightChart({
 						))}
 					</Svg>
 				) : null}
-				{active != null && activeX != null ? (
+				{!readoutBelow && active != null && activeX != null ? (
 					<View
 						pointerEvents="none"
 						className="absolute top-1 rounded-md border border-border bg-popover px-2.5 py-2"
@@ -261,5 +265,17 @@ export function HighlightChart({
 				) : null}
 			</View>
 		</GestureDetector>
+	);
+	if (!readoutBelow || active == null) return <View>{chart}</View>;
+	return (
+		<View>
+			{chart}
+			<View className="mx-2 mt-2 rounded-lg border border-border bg-popover p-3">
+				{readout(active)}
+				<Pressable accessibilityRole="button" hitSlop={6} className="absolute right-3 top-2" onPress={() => setActive(null)}>
+					<Text variant="label">Close</Text>
+				</Pressable>
+			</View>
+		</View>
 	);
 }

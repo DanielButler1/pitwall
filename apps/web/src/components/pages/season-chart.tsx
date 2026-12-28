@@ -2,7 +2,7 @@
 
 // Championship progression on the season page: points after every round (as the
 // standings stood, dropped scores applied), the gap to the leader, or position.
-// Same house style as the race lap chart: up to three highlighted lines in a
+// Up to three highlighted lines in a
 // fixed order, everyone else muted ink, hover to pick a line out.
 
 import { useMemo, useState } from "react";

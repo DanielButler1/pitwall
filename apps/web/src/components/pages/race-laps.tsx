@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { NEUTRAL_LABEL, neutralText, raceStints, tyreColour, tyreName, type Neutralisation, type RaceLapFile, type TyreCode } from "@pitwall/core/f1/laps";
 import type { DriverRef } from "@pitwall/core/f1/views";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,8 @@ import { DriverLink, TableCard } from "../f1";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { fallbackColour, toggleDriver, type LapStyle } from "@pitwall/core/f1/lap-styles";
+import { Button } from "../ui/button";
 import { Toggle } from "../ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 
@@ -76,8 +78,13 @@ function Missing({ what }: { what: string }) {
 
 /* ------------------------------------------------------------- lap chart --- */
 
-/** Fixed highlight order (never cycled); every other driver is muted ink. */
-const HIGHLIGHT = ["var(--f1)", "var(--chart-3)", "var(--gold)"];
+function Sample({ style, active }: { style?: LapStyle; active: boolean }) {
+	return (
+		<svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0">
+			<line x1="0" x2="16" y1="8" y2="8" stroke={style?.colour ?? fallbackColour} strokeWidth="3" strokeDasharray={style?.dash} opacity={active ? 1 : 0.45} />
+		</svg>
+	);
+}
 
 /** Safety cars and virtual safety cars in amber, red flags in red. */
 const NEUTRAL_FILL: Record<Neutralisation[0], string> = { SC: "var(--gold)", VSC: "var(--gold)", RF: "var(--f1)" };
@@ -86,18 +93,22 @@ type Session = { drivers: string[]; positions: (number | null)[][]; times: (numb
 type Row = { lap: number } & Record<string, number | null>;
 
 function ChartTooltip({
+	onClose,
 	active,
 	payload,
 	label,
 	refs,
 	session,
 	colorOf,
+	styles,
 }: {
+	onClose?: () => void;
 	active?: boolean;
 	payload?: { dataKey?: unknown; value?: unknown }[];
 	label?: unknown;
 	refs: Map<string, DriverRef>;
 	session: Session;
+	styles: Map<string, LapStyle>;
 	colorOf: (id: string) => string | null;
 }) {
 	if (!active || !payload?.length) return null;
@@ -108,8 +119,11 @@ function ChartTooltip({
 		.sort((a, b) => a.pos - b.pos);
 	const index = new Map(session.drivers.map((d, i) => [d, i]));
 	return (
-		<div className="bg-popover text-popover-foreground ring-foreground/10 max-w-xs rounded-lg px-3 py-2 text-xs shadow-md ring-1">
-			<div className="mb-1 font-medium tabular-nums">{lap === 0 ? "Grid" : `Lap ${lap}`}</div>
+		<div className={cn("bg-popover text-popover-foreground ring-foreground/10 rounded-lg px-3 py-2 text-xs ring-1", onClose ? "sm:hidden" : "hidden max-w-xs shadow-md sm:block")}>
+			<div className="mb-1 flex items-center justify-between font-medium tabular-nums">
+				{lap === 0 ? "Grid" : `Lap ${lap}`}
+				{onClose && <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>}
+			</div>
 			<div className="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-0.5">
 				{order.map(({ id, pos }) => {
 					const color = colorOf(id);
@@ -118,7 +132,7 @@ function ChartTooltip({
 						<div key={id} className={cn("contents", !color && "text-muted-foreground")}>
 							<span className="text-right tabular-nums">P{pos}</span>
 							<span className={cn("flex min-w-0 items-center gap-1.5", color && "text-foreground font-medium")}>
-								<span className="inline-block h-0.5 w-3 shrink-0 rounded-full" style={{ background: color ?? "var(--muted-foreground)" }} />
+								<Sample style={styles.get(id)} active={!!color} />
 								<span className="truncate">{refs.get(id)?.name ?? id}</span>
 							</span>
 							<span className="tabular-nums">{color ? lapTime(t) : ""}</span>
@@ -131,6 +145,7 @@ function ChartTooltip({
 }
 
 function LapChart({
+	styles,
 	session,
 	refs,
 	grid,
@@ -138,6 +153,7 @@ function LapChart({
 	initial,
 	neutralised = [],
 }: {
+	styles: Map<string, LapStyle>;
 	session: Session;
 	refs: Map<string, DriverRef>;
 	grid: Map<string, number>;
@@ -147,7 +163,8 @@ function LapChart({
 	/** Safety cars, virtual safety cars and red flags, drawn as bands. */
 	neutralised?: Neutralisation[];
 }) {
-	const [selected, setSelected] = useState<string[]>(initial.filter((d) => session.drivers.includes(d)).slice(0, HIGHLIGHT.length));
+	const [selected, setSelected] = useState<string[]>(initial.filter((d) => session.drivers.includes(d)));
+	const [inspected, setInspected] = useState<number | null>(null);
 	const [hovered, setHovered] = useState<string | null>(null);
 	const laps = Math.max(0, ...session.positions.map((p) => p.length));
 	const field = Math.max(session.drivers.length, ...session.positions.flat().map((p) => p ?? 0));
@@ -165,13 +182,8 @@ function LapChart({
 		return rows;
 	}, [session, grid, laps, hasGrid]);
 
-	const colorOf = (id: string) => {
-		const i = selected.indexOf(id);
-		if (i >= 0) return HIGHLIGHT[i];
-		return id === hovered ? "var(--foreground)" : null;
-	};
-	const toggle = (id: string) =>
-		setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id].slice(-HIGHLIGHT.length)));
+	const colorOf = (id: string) => selected.includes(id) || hovered === id ? (styles.get(id)?.colour ?? fallbackColour) : null;
+	const toggle = (id: string) => setSelected((s) => toggleDriver(s, id));
 	// muted lines first, highlighted ones drawn on top
 	const drawOrder = [...session.drivers].sort((a, b) => Number(colorOf(a) != null) - Number(colorOf(b) != null));
 	const rows = useMemo(
@@ -197,7 +209,17 @@ function LapChart({
 		<div className="space-y-4">
 			<div className="h-[28rem] w-full">
 				<ResponsiveContainer width="100%" height="100%">
-					<LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: -16 }} onMouseLeave={() => setHovered(null)}>
+					<LineChart
+						data={data}
+						margin={{ top: 8, right: 16, bottom: 4, left: -16 }}
+						onMouseLeave={() => setHovered(null)}
+						onClick={({ activeTooltipIndex }) => {
+							if (activeTooltipIndex != null && window.matchMedia("(width < 40rem)").matches) setInspected(Number(activeTooltipIndex));
+						}}
+					>
+						{inspected != null && data[inspected] && (
+							<ReferenceLine className="sm:hidden" x={data[inspected].lap} stroke="var(--foreground)" strokeOpacity={0.6} />
+						)}
 						<CartesianGrid vertical={false} stroke="var(--border)" />
 						{/* a band covers its laps: from the end of the lap before to the end of its last (a red flag: the lap it came out on) */}
 						{neutralised.map(([type, from, to]) => (
@@ -225,7 +247,7 @@ function LapChart({
 						/>
 						<YAxis reversed domain={[1, field]} ticks={ticks} allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} width={44} tickFormatter={(v: number) => `P${v}`} />
 						<Tooltip
-							content={(props) => <ChartTooltip {...(props as object)} refs={refs} session={session} colorOf={colorOf} />}
+							content={(props) => <ChartTooltip {...(props as object)} refs={refs} session={session} colorOf={colorOf} styles={styles} />}
 							cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
 							wrapperStyle={{ zIndex: 20 }}
 						/>
@@ -238,8 +260,9 @@ function LapChart({
 									dataKey={id}
 									name={refs.get(id)?.name ?? id}
 									stroke={color ?? "var(--muted-foreground)"}
+									strokeDasharray={styles.get(id)?.dash}
 									strokeOpacity={color ? 1 : 0.28}
-									strokeWidth={color ? 2.5 : 1.5}
+									strokeWidth={hovered === id ? 4 : color ? 2.5 : 1.5}
 									dot={false}
 									activeDot={color ? { r: 4, strokeWidth: 2, stroke: "var(--background)", fill: color } : false}
 									connectNulls={false}
@@ -251,29 +274,46 @@ function LapChart({
 					</LineChart>
 				</ResponsiveContainer>
 			</div>
+			{inspected != null && data[inspected] && (
+				<ChartTooltip
+					active
+					label={data[inspected].lap}
+					payload={session.drivers.map((id) => ({ dataKey: id, value: data[inspected][id] }))}
+					refs={refs}
+					session={session}
+					colorOf={colorOf}
+					styles={styles}
+					onClose={() => setInspected(null)}
+				/>
+			)}
 			<p className="text-muted-foreground text-xs">
-				Position at the end of each lap. Select up to {HIGHLIGHT.length} drivers below to highlight them.
+				<span className="sm:hidden">Tap a lap for times. </span>Solid lines mark the lower car number, dashed lines its teammate.
 				{neutralised.length > 0 && ` Shaded: ${neutralised.map(neutralText).join(", ").toLowerCase()}.`}
 			</p>
-			<TableCard>
+			<div className="flex items-center gap-2">
+				<span className="text-muted-foreground mr-auto text-xs tabular-nums" aria-live="polite">{selected.length} of {session.drivers.length} selected</span>
+				<Button size="sm" variant="outline" disabled={selected.length === session.drivers.length} onClick={() => setSelected(session.drivers)}>Select all</Button>
+				<Button size="sm" variant="ghost" disabled={!selected.length} onClick={() => setSelected([])}>Clear</Button>
+			</div>
+			<TableCard tableClassName="max-sm:table-fixed max-sm:text-xs max-sm:[&_td]:px-1 max-sm:[&_th]:px-1 max-sm:[&_tr>:first-child]:pl-2! max-sm:[&_tr>:last-child]:pr-2!">
 				<TableHeader>
 					<TableRow>
-						<TableHead className="w-10">
+						<TableHead className="w-10 max-sm:w-11">
 							<span className="sr-only">Highlight</span>
 						</TableHead>
 						<TableHead>Driver</TableHead>
-						<TableHead className="text-right">Grid</TableHead>
-						<TableHead className="text-right">Finish</TableHead>
+						<TableHead className="text-right max-sm:hidden">Grid</TableHead>
+						<TableHead className="text-right max-sm:w-12">Finish</TableHead>
 						<TableHead className="text-right max-sm:hidden">Best</TableHead>
-						<TableHead className="text-right">Led</TableHead>
-						<TableHead className="text-right">Best lap</TableHead>
+						<TableHead className="text-right max-sm:hidden">Led</TableHead>
+						<TableHead className="text-right max-sm:w-20">Best lap</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
 					{rows.map((r) => {
 						const ref = refs.get(r.id);
 						const i = selected.indexOf(r.id);
-						const color = i >= 0 ? HIGHLIGHT[i] : null;
+						const color = i >= 0 ? colorOf(r.id) : null;
 						return (
 							<TableRow key={r.id} onMouseEnter={() => setHovered(r.id)} onMouseLeave={() => setHovered(null)}>
 								<TableCell>
@@ -283,18 +323,21 @@ function LapChart({
 										pressed={i >= 0}
 										onPressedChange={() => toggle(r.id)}
 										aria-label={`${i >= 0 ? "Stop highlighting" : "Highlight"} ${ref?.name ?? r.id}`}
-										className="min-w-0 px-1.5"
+										className="size-8 p-0"
 									>
-										<span className="inline-block h-1 w-4 rounded-full" style={{ background: color ?? "var(--muted-foreground)", opacity: color ? 1 : 0.4 }} />
+										<Sample style={styles.get(r.id)} active={i >= 0} />
 									</Toggle>
 								</TableCell>
-								<TableCell className="max-sm:[&_.fi]:hidden">
+								<TableCell className="max-sm:wrap-anywhere max-[360px]:[&_.fi]:hidden!">
 									{ref ? <DriverLink driver={ref} className={cn(color && "font-medium")} /> : r.id}
+									<div className="text-muted-foreground mt-0.5 text-[11px] tabular-nums sm:hidden">
+										Grid {r.grid ?? "\u2013"}{r.best && ` · Best P${r.best}`}{r.led > 0 && ` · Led ${r.led}`}
+									</div>
 								</TableCell>
-								<TableCell className="text-muted-foreground text-right tabular-nums">{r.grid ?? "–"}</TableCell>
+								<TableCell className="text-muted-foreground text-right tabular-nums max-sm:hidden">{r.grid ?? "–"}</TableCell>
 								<TableCell className="text-right font-medium tabular-nums">{r.finish}</TableCell>
 								<TableCell className="text-muted-foreground text-right tabular-nums max-sm:hidden">{r.best ? `P${r.best}` : "–"}</TableCell>
-								<TableCell className="text-right tabular-nums">{r.led || <span className="text-muted-foreground">–</span>}</TableCell>
+								<TableCell className="text-right tabular-nums max-sm:hidden">{r.led || <span className="text-muted-foreground">–</span>}</TableCell>
 								<TableCell className={cn("text-right whitespace-nowrap tabular-nums", r.bestLap != null && r.bestLap === fastest && "text-primary font-semibold")}>
 									{lapTime(r.bestLap) || "–"}
 								</TableCell>
@@ -308,6 +351,7 @@ function LapChart({
 }
 
 export function LapChartPanel({
+	styles,
 	raceId,
 	initial,
 	drivers,
@@ -320,6 +364,7 @@ export function LapChartPanel({
 	highlight,
 	neutralised,
 }: {
+	styles: Map<string, LapStyle>;
 	neutralised?: Neutralisation[];
 	raceId: number;
 	initial?: RaceLapFile | null;
@@ -352,9 +397,9 @@ export function LapChartPanel({
 				</ToggleGroup>
 			)}
 			{which === "sprint" && sprint ? (
-				<LapChart key="sprint" session={sprint} refs={refs} grid={sGrid} finish={sFinish} initial={highlight} />
+				<LapChart styles={styles} key="sprint" session={sprint} refs={refs} grid={sGrid} finish={sFinish} initial={sprintDrivers.slice(0, 1).map((d) => d.id)} />
 			) : (
-				<LapChart key="race" session={race} refs={refs} grid={raceGrid} finish={raceFinish} initial={highlight} neutralised={neutralised} />
+				<LapChart styles={styles} key="race" session={race} refs={refs} grid={raceGrid} finish={raceFinish} initial={highlight} neutralised={neutralised} />
 			)}
 		</div>
 	);

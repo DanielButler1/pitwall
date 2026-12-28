@@ -13,7 +13,9 @@ import { dataUrl } from "@/lib/config";
 import { haptic } from "@/lib/haptics";
 import { href, useOpen } from "@/lib/links";
 import { lapTime, shortNamer } from "../names";
-import { HIGHLIGHTS, HighlightChart, toggleSlot, useHighlightColours, type ChartBand, type ChartLine } from "./HighlightChart";
+import Svg, { Line } from "react-native-svg";
+import { fallbackColour, lapStyles, toggleDriver, type LapStyle } from "@pitwall/core/f1/lap-styles";
+import { HighlightChart, type ChartBand, type ChartLine } from "./HighlightChart";
 
 /** Safety cars and virtual safety cars in gold, red flags in red (as on the website). */
 function useNeutralColours(): Record<Neutralisation[0], string> {
@@ -53,7 +55,16 @@ function lapTicks(laps: number, hasGrid: boolean) {
 	return out;
 }
 
+function Sample({ style, active }: { style?: LapStyle; active: boolean }) {
+	return (
+		<Svg width={16} height={16}>
+			<Line x1={0} x2={16} y1={8} y2={8} stroke={style?.colour ?? fallbackColour} strokeWidth={3} strokeDasharray={style?.dash} opacity={active ? 1 : 0.45} />
+		</Svg>
+	);
+}
+
 function LapChart({
+	styles,
 	session,
 	refs,
 	grid,
@@ -61,6 +72,7 @@ function LapChart({
 	initial,
 	neutralised = [],
 }: {
+	styles: Map<string, LapStyle>;
 	session: Session;
 	refs: Map<string, DriverRef>;
 	grid: Map<string, number>;
@@ -68,14 +80,10 @@ function LapChart({
 	initial: string[];
 	neutralised?: Neutralisation[];
 }) {
-	const colours = useHighlightColours();
 	const neutralColours = useNeutralColours();
 	const open = useOpen();
-	const [slots, setSlots] = useState<(string | null)[]>(() => initial.filter((d) => session.drivers.includes(d)).slice(0, HIGHLIGHTS));
-	const colourOf = (id: string) => {
-		const i = slots.indexOf(id);
-		return i >= 0 ? colours[i]! : null;
-	};
+	const [selected, setSelected] = useState(() => initial.filter((d) => session.drivers.includes(d)));
+	const colourOf = (id: string) => selected.includes(id) ? (styles.get(id)?.colour ?? fallbackColour) : null;
 	const laps = Math.max(0, ...session.positions.map((p) => p.length));
 	const field = Math.max(session.drivers.length, ...session.positions.flat().map((p) => p ?? 0));
 	const hasGrid = session.drivers.some((d) => grid.has(d));
@@ -102,11 +110,12 @@ function LapChart({
 					return lap === 0 ? (grid.get(id) ?? null) : (session.positions[i]![lap - 1] ?? null);
 				}),
 				colour: colourOf(id),
+				dash: styles.get(id)?.dash,
 				label: nameOf(id),
 			})),
-		// colourOf and nameOf read slots, colours and short
+		// colourOf and nameOf read selected, styles and short
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[session, grid, count, offset, slots, colours, short],
+		[session, grid, count, offset, selected, styles, short],
 	);
 
 	const rows = useMemo(
@@ -147,12 +156,14 @@ function LapChart({
 					xLabel={(x) => (x + offset === 0 ? "Grid" : String(x + offset))}
 					xTicks={lapTicks(laps, hasGrid)}
 					height={340}
+					readoutBelow
+					endLabels={selected.length <= 9}
 					bands={bands}
 					label={`Lap chart: position at the end of each of ${laps} laps${neutralised.length ? `. ${neutralised.map(neutralText).join(", ")}` : ""}`}
 					describe={(x) => {
 						const lap = x + offset;
 						return `${lap === 0 ? "Grid" : `Lap ${lap}`}: ${order(x)
-							.slice(0, 5)
+							.filter((e) => e.pos <= 5 || colourOf(e.id))
 							.map((e) => `P${e.pos} ${nameOf(e.id)}`)
 							.join(", ")}`;
 					}}
@@ -164,31 +175,42 @@ function LapChart({
 								<Text variant="caption" className="mb-1 font-semibold text-foreground">
 									{lap === 0 ? "Grid" : `Lap ${lap}`}
 								</Text>
-								{shown.map((e) => {
-									const colour = colourOf(e.id);
-									const t = lap > 0 ? session.times[index.get(e.id)!]?.[lap - 1] : null;
-									return (
-										<View key={e.id} className="flex-row items-center gap-1.5">
-											<Text variant="caption" numberOfLines={1} className="w-8 text-right tabular-nums">{`P${e.pos}`}</Text>
-											<View className="h-0.5 w-2.5 rounded-full" style={{ backgroundColor: colour ?? "transparent" }} />
-											<Text variant="caption" numberOfLines={1} className={cn("shrink", colour && "font-semibold text-foreground")}>
-												{nameOf(e.id)}
-											</Text>
-											<Text variant="caption" className="ml-auto pl-2 tabular-nums text-foreground">
-												{lapTime(t)}
-											</Text>
-										</View>
-									);
-								})}
+								<View className="gap-1">
+									{shown.map((e) => {
+										const colour = colourOf(e.id);
+										const t = lap > 0 ? session.times[index.get(e.id)!]?.[lap - 1] : null;
+										return (
+											<View key={e.id} className="flex-row items-center gap-1.5">
+												<Text variant="caption" numberOfLines={1} className="w-8 text-right tabular-nums">{`P${e.pos}`}</Text>
+												<Sample style={styles.get(e.id)} active={!!colour} />
+												<Text variant="caption" numberOfLines={1} className={cn("shrink", colour && "font-semibold text-foreground")}>
+													{nameOf(e.id)}
+												</Text>
+												<Text variant="caption" className="ml-auto pl-2 tabular-nums text-foreground">
+													{lapTime(t)}
+												</Text>
+											</View>
+										);
+									})}
+								</View>
 							</>
 						);
 					}}
 				/>
 			</View>
 			<Text variant="caption" className="mt-3 px-4">
-				{`Position at the end of each lap. Tap the colour boxes to highlight up to ${HIGHLIGHTS} drivers; hold the chart to read each lap.${neutralised.length ? ` Shaded: ${neutralised.map(neutralText).join(", ").toLowerCase()}.` : ""}`}
+				{`Solid lines mark the lower car number, dashed lines its teammate. Hold the chart to read each lap.${neutralised.length ? ` Shaded: ${neutralised.map(neutralText).join(", ").toLowerCase()}.` : ""}`}
 			</Text>
-			<View className="mt-3 flex-row items-end gap-3 border-b border-border px-4 pb-1.5">
+			<View className="my-1 flex-row items-center gap-3 px-4">
+				<Text variant="caption" className="flex-1">{selected.length} of {session.drivers.length} selected</Text>
+				<Pressable accessibilityRole="button" disabled={selected.length === session.drivers.length} onPress={() => setSelected(session.drivers)} className="min-h-11 justify-center disabled:opacity-40">
+					<Text variant="label">Select all</Text>
+				</Pressable>
+				<Pressable accessibilityRole="button" disabled={!selected.length} onPress={() => setSelected([])} className="min-h-11 justify-center disabled:opacity-40">
+					<Text variant="label">Clear</Text>
+				</Pressable>
+			</View>
+			<View className="flex-row items-end gap-3 border-b border-border px-4 pb-1.5">
 				<View className="w-10" />
 				<Text variant="caption" className="flex-1">
 					Driver
@@ -214,11 +236,11 @@ function LapChart({
 							hitSlop={6}
 							onPress={() => {
 								haptic("selection");
-								setSlots((s) => toggleSlot(s, r.id));
+								setSelected((s) => toggleDriver(s, r.id));
 							}}
 							className={cn("h-8 w-10 items-center justify-center rounded-md border", colour ? "border-foreground/30 bg-accent" : "border-border active:bg-accent")}
 						>
-							<View className={cn("h-1 w-5 rounded-full", !colour && "bg-muted-foreground/40")} style={colour ? { backgroundColor: colour } : undefined} />
+							<Sample style={styles.get(r.id)} active={!!colour} />
 						</Pressable>
 						<Pressable accessibilityRole="button" onPress={() => open(href.driver(r.id))} className="min-h-[52px] flex-1 flex-row items-center gap-3 py-2 active:opacity-70">
 							<View className="flex-1">
@@ -247,6 +269,7 @@ const gridOf = (rows: ResultRow[]) => new Map(rows.filter((r) => r.grid != null 
 const finishOf = (rows: ResultRow[]) => new Map(rows.map((r) => [r.driver.id, r.position]));
 
 export function LapChartPanel({
+	year,
 	raceId,
 	results,
 	sprint,
@@ -254,6 +277,7 @@ export function LapChartPanel({
 	highlight,
 	neutralised,
 }: {
+	year: number;
 	raceId: number;
 	results: ResultRow[];
 	sprint: ResultRow[];
@@ -264,6 +288,7 @@ export function LapChartPanel({
 	const query = useRaceLaps(raceId);
 	const [which, setWhich] = useState<"race" | "sprint">("race");
 	const refs = useMemo(() => new Map([...sprint, ...results].map((r) => [r.driver.id, r.driver])), [results, sprint]);
+	const styles = useMemo(() => lapStyles(year, [...results, ...sprint]), [year, results, sprint]);
 	const maps = useMemo(() => ({ grid: gridOf(results), finish: finishOf(results), sGrid: gridOf(sprint), sFinish: finishOf(sprint) }), [results, sprint]);
 	if (query.isPending) return <Loading />;
 	if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
@@ -288,9 +313,9 @@ export function LapChartPanel({
 				/>
 			) : null}
 			{which === "sprint" && sprintSession ? (
-				<LapChart key="sprint" session={sprintSession} refs={refs} grid={maps.sGrid} finish={maps.sFinish} initial={sprint[0] ? [sprint[0].driver.id] : highlight} />
+				<LapChart styles={styles} key="sprint" session={sprintSession} refs={refs} grid={maps.sGrid} finish={maps.sFinish} initial={sprint[0] ? [sprint[0].driver.id] : highlight} />
 			) : (
-				<LapChart key="race" session={race} refs={refs} grid={maps.grid} finish={maps.finish} initial={highlight} neutralised={neutralised} />
+				<LapChart styles={styles} key="race" session={race} refs={refs} grid={maps.grid} finish={maps.finish} initial={highlight} neutralised={neutralised} />
 			)}
 		</View>
 	);

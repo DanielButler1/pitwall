@@ -33,6 +33,7 @@ import { buttonVariants } from "../ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { LapsLed } from "./leadership";
+import { lapStyles } from "@pitwall/core/f1/lap-styles";
 import { LapChartPanel, StrategyPanel } from "./race-laps";
 import { FactList } from "../facts";
 import type { RaceFact } from "@pitwall/core/f1/race-facts";
@@ -477,6 +478,7 @@ export function RacePage({
 							<LapChartPanel
 								raceId={view.raceId}
 								initial={laps}
+								styles={lapStyles(view.race.year, [...view.results, ...view.sprint])}
 								drivers={lapDrivers}
 								grid={gridOf(view.results)}
 								finish={finishOf(view.results)}
