@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lapStyles, teamColour, toggleDriver } from "./lap-styles.ts";
+import { bandLabelPositions, lapStyles, teamColour, toggleDriver } from "./lap-styles.ts";
 
 const entry = (id: string, number: string | null, team = "ferrari") => ({
 	driver: { id, name: id, country: null, countryName: null },
@@ -32,4 +32,9 @@ test("selecting the whole field keeps earlier drivers, then toggles just one", (
 	assert.deepEqual(selected, ids);
 	assert.deepEqual(toggleDriver(selected, "0"), ids.slice(1));
 	assert.deepEqual(selected, ids);
+});
+
+test("safety car labels stay inside the plot and separate adjacent or coincident periods", () => {
+	assert.deepEqual(bandLabelPositions([], 300), []);
+	assert.deepEqual(bandLabelPositions([2, 3, 150, 298, 298], 300), [15, 45, 150, 255, 285]);
 });

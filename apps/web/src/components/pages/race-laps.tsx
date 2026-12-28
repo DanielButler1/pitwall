@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, usePlotArea, useXAxisScale, useYAxisScale, ZIndexLayer, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { NEUTRAL_LABEL, neutralText, raceStints, tyreColour, tyreName, type Neutralisation, type RaceLapFile, type TyreCode } from "@pitwall/core/f1/laps";
 import type { DriverRef } from "@pitwall/core/f1/views";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ import { DriverLink, TableCard } from "../f1";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
-import { fallbackColour, toggleDriver, type LapStyle } from "@pitwall/core/f1/lap-styles";
+import { bandLabelPositions, fallbackColour, toggleDriver, type LapStyle } from "@pitwall/core/f1/lap-styles";
 import { Button } from "../ui/button";
 import { Toggle } from "../ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
@@ -92,7 +92,77 @@ const NEUTRAL_FILL: Record<Neutralisation[0], string> = { SC: "var(--gold)", VSC
 type Session = { drivers: string[]; positions: (number | null)[][]; times: (number | null)[][] };
 type Row = { lap: number } & Record<string, number | null>;
 
+// Use the same scales as the lines. A continuous hit area covers dash gaps,
+// and measuring the nearest segment avoids picking by draw order at crossings.
+function LineHover({ data, drivers, onChange }: { data: Row[]; drivers: string[]; onChange: (id: string | null) => void }) {
+	const plot = usePlotArea();
+	const scaleX = useXAxisScale();
+	const scaleY = useYAxisScale();
+	if (!plot || !scaleX || !scaleY) return null;
+
+	const nearest = (x: number, y: number) => {
+		const radius = 6;
+		let best = radius ** 2;
+		let driver: string | null = null;
+		for (let i = 1; i < data.length; i++) {
+			const a = data[i - 1], b = data[i];
+			const left = scaleX(a.lap), right = scaleX(b.lap);
+			if (left == null || right == null || right <= left) continue;
+			if (left > x + radius) break;
+			if (right < x - radius) continue;
+			for (const id of drivers) {
+				if (a[id] == null || b[id] == null) continue;
+				const y1 = scaleY(a[id]), y2 = scaleY(b[id]);
+				if (y1 == null || y2 == null) continue;
+				const dx = right - left, dy = y2 - y1;
+				// Project onto the segment, clamping to its endpoints.
+				const t = Math.max(0, Math.min(1, ((x - left) * dx + (y - y1) * dy) / (dx * dx + dy * dy)));
+				const distance = (x - left - t * dx) ** 2 + (y - y1 - t * dy) ** 2;
+				if (distance < best) {
+					driver = id;
+					best = distance;
+				}
+			}
+		}
+		return driver;
+	};
+
+	return (
+		<ZIndexLayer zIndex={1000}>
+			<rect
+				{...plot}
+				fill="transparent"
+				onPointerMove={(event) => {
+					if (event.pointerType === "touch") return;
+					const rect = event.currentTarget.getBoundingClientRect();
+					onChange(nearest(plot.x + event.clientX - rect.left, plot.y + event.clientY - rect.top));
+				}}
+				onPointerLeave={() => onChange(null)}
+			/>
+		</ZIndexLayer>
+	);
+}
+
+function BandLabels({ bands, start }: { bands: Neutralisation[]; start: number }) {
+	const plot = usePlotArea();
+	const scale = useXAxisScale();
+	if (!plot || !scale) return null;
+	const centres = bands.map(([, from, to]) => (scale(Math.max(start, from - 1))! + scale(to)!) / 2 - plot.x);
+	const positions = bandLabelPositions(centres, plot.width);
+	return (
+		<g pointerEvents="none" transform={`translate(${plot.x},${plot.y})`}>
+			{bands.map(([type, from], i) => (
+				<g key={`${type}-${from}`}>
+					<line x1={positions[i]} y1={-10} x2={centres[i]} y2={-3} stroke={NEUTRAL_FILL[type]} />
+					<text x={positions[i]} y={-14} textAnchor="middle" fontSize={10} fontWeight={600} fill="var(--foreground)">{type}</text>
+				</g>
+			))}
+		</g>
+	);
+}
+
 function ChartTooltip({
+	hovered,
 	onClose,
 	active,
 	payload,
@@ -102,6 +172,7 @@ function ChartTooltip({
 	colorOf,
 	styles,
 }: {
+	hovered?: string | null;
 	onClose?: () => void;
 	active?: boolean;
 	payload?: { dataKey?: unknown; value?: unknown }[];
@@ -129,9 +200,18 @@ function ChartTooltip({
 					const color = colorOf(id);
 					const t = lap > 0 ? session.times[index.get(id)!]?.[lap - 1] : null;
 					return (
-						<div key={id} className={cn("contents", !color && "text-muted-foreground")}>
+						<div
+							key={id}
+							data-hovered={hovered === id || undefined}
+							className={cn(
+								"col-span-3 grid grid-cols-subgrid items-center",
+								!color && "text-muted-foreground",
+								hovered === id && "bg-accent text-accent-foreground -mx-2 rounded px-2 font-bold",
+								hovered && hovered !== id && "opacity-65",
+							)}
+						>
 							<span className="text-right tabular-nums">P{pos}</span>
-							<span className={cn("flex min-w-0 items-center gap-1.5", color && "text-foreground font-medium")}>
+							<span className={cn("flex min-w-0 items-center gap-1.5", color && "text-foreground", color && hovered !== id && "font-medium")}>
 								<Sample style={styles.get(id)} active={!!color} />
 								<span className="truncate">{refs.get(id)?.name ?? id}</span>
 							</span>
@@ -183,7 +263,8 @@ function LapChart({
 	const colorOf = (id: string) => selected.includes(id) || hovered === id ? (styles.get(id)?.colour ?? fallbackColour) : null;
 	const toggle = (id: string) => setSelected((s) => toggleDriver(s, id));
 	// muted lines first, highlighted ones drawn on top
-	const drawOrder = [...session.drivers].sort((a, b) => Number(colorOf(a) != null) - Number(colorOf(b) != null));
+	const layer = (id: string) => hovered === id ? 2 : selected.includes(id) ? 1 : 0;
+	const drawOrder = [...session.drivers].sort((a, b) => layer(a) - layer(b));
 	const rows = useMemo(
 		() =>
 			session.drivers.map((id, i) => {
@@ -209,8 +290,7 @@ function LapChart({
 				<ResponsiveContainer width="100%" height="100%">
 					<LineChart
 						data={data}
-						margin={{ top: 8, right: 16, bottom: 4, left: -16 }}
-						onMouseLeave={() => setHovered(null)}
+						margin={{ top: neutralised.length ? 28 : 8, right: 16, bottom: 4, left: -16 }}
 						onClick={({ activeTooltipIndex }) => {
 							if (activeTooltipIndex != null && window.matchMedia("(width < 40rem)").matches) setInspected(Number(activeTooltipIndex));
 						}}
@@ -229,9 +309,9 @@ function LapChart({
 								fillOpacity={type === "VSC" ? 0.08 : 0.16}
 								stroke="none"
 								ifOverflow="hidden"
-								label={{ value: type, position: "insideTop", fill: "var(--muted-foreground)", fontSize: 10 }}
 							/>
 						))}
+						{neutralised.length > 0 && <BandLabels bands={neutralised} start={hasGrid ? 0 : 1} />}
 						<XAxis
 							dataKey="lap"
 							type="number"
@@ -243,9 +323,9 @@ function LapChart({
 							minTickGap={24}
 							tickFormatter={(v: number) => (v === 0 ? "Grid" : String(v))}
 						/>
-						<YAxis reversed domain={[1, field]} ticks={ticks} allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} width={44} tickFormatter={(v: number) => `P${v}`} />
+						<YAxis reversed padding={{ top: 6, bottom: 6 }} domain={[1, field]} ticks={ticks} allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} width={44} tickFormatter={(v: number) => `P${v}`} />
 						<Tooltip
-							content={(props) => <ChartTooltip {...(props as object)} refs={refs} session={session} colorOf={colorOf} styles={styles} />}
+							content={(props) => <ChartTooltip hovered={hovered} {...(props as object)} refs={refs} session={session} colorOf={colorOf} styles={styles} />}
 							cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
 							wrapperStyle={{ zIndex: 20 }}
 						/>
@@ -259,16 +339,16 @@ function LapChart({
 									name={refs.get(id)?.name ?? id}
 									stroke={color ?? "var(--muted-foreground)"}
 									strokeDasharray={styles.get(id)?.dash}
-									strokeOpacity={color ? 1 : 0.28}
+									strokeOpacity={hovered && hovered !== id ? (color ? 0.3 : 0.12) : color ? 1 : 0.28}
 									strokeWidth={hovered === id ? 4 : color ? 2.5 : 1.5}
 									dot={false}
-									activeDot={color ? { r: 4, strokeWidth: 2, stroke: "var(--background)", fill: color } : false}
+									activeDot={color && (!hovered || hovered === id) ? { pointerEvents: "none", r: hovered ? 5 : 4, strokeWidth: 2, stroke: "var(--background)", fill: color } : false}
 									connectNulls={false}
 									isAnimationActive={false}
-									onMouseEnter={() => setHovered(id)}
 								/>
 							);
 						})}
+						<LineHover data={data} drivers={session.drivers} onChange={setHovered} />
 					</LineChart>
 				</ResponsiveContainer>
 			</div>

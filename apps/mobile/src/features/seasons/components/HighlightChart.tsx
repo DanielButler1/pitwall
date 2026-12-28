@@ -10,6 +10,7 @@ import { type AccessibilityActionEvent, Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 import { useCSSVariable } from "uniwind";
+import { bandLabelPositions } from "@pitwall/core/f1/lap-styles";
 import { Text, useToneColor } from "@/components/ui";
 import { INSPECT_HOLD_MS } from "@/components/charts";
 import { linePath } from "@/components/chartMath";
@@ -101,11 +102,15 @@ export function HighlightChart({
 	const left = Math.max(26, ...ticks.map((t) => yFormat(t).length * 6.2 + 6));
 	const right = endLabels && lines.some((l) => l.colour && l.label) ? 74 : 8;
 	const plotW = Math.max(1, width - left - right);
-	const plotH = height - 26;
+	const top = bands.length ? 28 : 8;
+	const plotH = height - top - 18;
 	const [d0, d1] = domain;
 	const span = d1 - d0 || 1;
 	const scaleX = (i: number) => left + (count <= 1 ? plotW / 2 : (i / (count - 1)) * plotW);
-	const scaleY = (v: number) => 8 + (reversed ? ((v - d0) / span) * plotH : plotH - ((v - d0) / span) * plotH);
+	const scaleY = (v: number) => top + (reversed ? ((v - d0) / span) * plotH : plotH - ((v - d0) / span) * plotH);
+
+	const centres = bands.map((b) => (scaleX(Math.max(0, b.from)) + scaleX(Math.min(count - 1, b.to))) / 2 - left);
+	const bandX = bandLabelPositions(centres, plotW);
 
 	// muted lines first, highlighted ones on top
 	const ordered = useMemo(() => [...lines].sort((a, b) => Number(a.colour != null) - Number(b.colour != null)), [lines]);
@@ -115,7 +120,7 @@ export function HighlightChart({
 		return ordered.map((line) => ({ line, ...linePath(line.values.map((v, i) => ({ x: scaleX(i), y: v == null ? null : scaleY(v) }))) }));
 		// scale functions depend only on these
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ordered, width, height, d0, d1, reversed, left, right, count]);
+	}, [ordered, width, height, d0, d1, reversed, left, right, top, count]);
 
 	// end labels, nudged apart so they never overlap
 	const labels = useMemo(() => {
@@ -136,7 +141,7 @@ export function HighlightChart({
 			return { ...e, labelY: y };
 		});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [lines, endLabels, width, height, d0, d1, reversed, left, right, count]);
+	}, [lines, endLabels, width, height, d0, d1, reversed, left, right, top, count]);
 
 	// the gesture's callbacks are made once and read the current geometry from here
 	const latest = useRef({ left, plotW, count });
@@ -197,16 +202,19 @@ export function HighlightChart({
 			>
 				{width > 0 ? (
 					<Svg width={width} height={height}>
-						{bands.map((b) => {
+						{bands.map((b, i) => {
 							const x1 = scaleX(Math.max(0, b.from));
 							const x2 = scaleX(Math.min(count - 1, b.to));
 							return (
 								<G key={b.key}>
-									<Rect x={x1} y={8} width={Math.max(2, x2 - x1)} height={plotH} fill={b.colour} opacity={b.opacity} />
+									<Rect x={x1} y={top} width={Math.max(2, x2 - x1)} height={plotH} fill={b.colour} opacity={b.opacity} />
 									{b.label ? (
-										<SvgText x={(x1 + x2) / 2} y={18} fontSize={9} fill={muted} textAnchor="middle">
-											{b.label}
-										</SvgText>
+										<G>
+											<Line x1={left + bandX[i]!} x2={(x1 + x2) / 2} y1={top - 10} y2={top - 3} stroke={b.colour} />
+											<SvgText x={left + bandX[i]!} y={top - 14} fontSize={10} fontWeight="600" fill={ink} textAnchor="middle">
+												{b.label}
+											</SvgText>
+										</G>
 									) : null}
 								</G>
 							);
@@ -224,7 +232,7 @@ export function HighlightChart({
 								{xLabel(i)}
 							</SvgText>
 						))}
-						{activeX != null ? <Line x1={activeX} x2={activeX} y1={8} y2={8 + plotH} stroke={muted} strokeWidth={1} strokeDasharray="3 3" /> : null}
+						{activeX != null ? <Line x1={activeX} x2={activeX} y1={top} y2={top + plotH} stroke={muted} strokeWidth={1} strokeDasharray="3 3" /> : null}
 						{paths.map(({ line, d }) =>
 							d ? (
 								<Path

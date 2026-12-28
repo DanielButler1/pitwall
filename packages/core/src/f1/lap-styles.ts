@@ -69,3 +69,13 @@ export function lapStyles(year: number, entries: Entry[]) {
 export function toggleDriver(selected: string[], id: string) {
 	return selected.includes(id) ? selected.filter((d) => d !== id) : [...selected, id];
 }
+
+// Keep nearby safety-car labels in chronological order, including at the chart edges.
+export function bandLabelPositions(centres: number[], width: number) {
+	const gap = Math.min(30, width / Math.max(1, centres.length));
+	const positions = centres.map((x, i) => Math.min(x, width - (centres.length - i - 0.5) * gap));
+	for (let i = 0; i < positions.length; i++) {
+		positions[i] = Math.max(positions[i]!, i ? positions[i - 1]! + gap : gap / 2);
+	}
+	return positions;
+}
