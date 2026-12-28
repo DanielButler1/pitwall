@@ -131,7 +131,7 @@ function together(pick: (r: Result) => number | null, places: number[]) {
 
 const pos = (r: Result) => r.position;
 
-/* Lap-leader helpers (Jolpica, since 1996; null when a race has no usable lap data). */
+/* Lap-leader helpers (F1DB, since 1950; null when a race has no usable lap data). */
 export function spansOf(db: Db, raceId: number, sprint = false): LeadSpan[] | null {
 	return sprint ? sprintLapLeaders(db, raceId) : lapLeaders(db, raceId);
 }
@@ -148,7 +148,12 @@ function debutYear(db: Db, driverId: string): number | null {
 		return first ? db.raceById.get(first.raceId)!.year : null;
 	});
 }
-const led = (r: Result, { db, f }: MetricCtx, sprint = false) => (isStart(r) ? (ledLaps(db, f.race.id, sprint)?.get(r.driverId) ?? 0) : 0);
+// A driver can appear in multiple cars in one race. Count each car separately.
+function led(r: Result, { db, f }: MetricCtx, sprint = false) {
+	const totals = ledLaps(db, f.race.id, sprint);
+	if (!totals) return 0;
+	return r.lapsLed ?? totals.get(r.driverId) ?? 0;
+}
 /** Led every lap of the race. */
 const ledAll = (r: Result, { db, f }: MetricCtx) => {
 	const s = spansOf(db, f.race.id);

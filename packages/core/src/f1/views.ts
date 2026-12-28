@@ -50,9 +50,9 @@ export function raceRef(db: Db, race: Race): RaceRef {
 		country: (gp && db.countries.get(gp.country)?.alpha2) ?? db.countries.get(db.circuits.get(race.circuitId)?.country ?? "")?.alpha2 ?? null,
 	};
 }
-export function circuitRef(db: Db, id: string): CircuitRef {
+export function circuitRef(db: Db, id: string, historicalName?: string): CircuitRef {
 	const c = db.circuits.get(id);
-	return { id, name: c?.name ?? id, place: c?.place ?? "", country: (c && db.countries.get(c.country)?.alpha2) ?? null };
+	return { id, name: historicalName ?? c?.name ?? id, place: c?.place ?? "", country: (c && db.countries.get(c.country)?.alpha2) ?? null };
 }
 export function engineRef(db: Db, id: string): EngineRef {
 	const e = db.engines.get(id);
@@ -242,7 +242,7 @@ export function homeView(db: Db): HomeView {
 		const best = [...wins].sort((a, b) => b[1] - a[1])[0];
 		nextRace = {
 			race: raceRef(db, next),
-			circuit: circuitRef(db, next.circuitId),
+			circuit: circuitRef(db, next.circuitId, next.circuitName),
 			grandPrix: grandPrixRef(db, next.grandPrixId),
 			round: next.round,
 			of: db.racesByYear.get(next.year)!.length,
@@ -301,7 +301,7 @@ export function homeView(db: Db): HomeView {
 		latestRace: last
 			? {
 					race: raceRef(db, last),
-					circuit: circuitRef(db, last.circuitId),
+					circuit: circuitRef(db, last.circuitId, last.circuitName),
 					top: lastResults
 						.filter((r) => r.position != null && r.position <= 10)
 						.map((r) => ({
@@ -500,7 +500,7 @@ export function seasonView(db: Db, year: number, base?: Db): SeasonView | null {
 			const fl = db.fastestLapByRace.get(race.id);
 			return {
 				race: raceRef(db, race),
-				circuit: circuitRef(db, race.circuitId),
+				circuit: circuitRef(db, race.circuitId, race.circuitName),
 				completed: db.resultsByRace.has(race.id),
 				sprint: race.hasSprint,
 				winner: w ? driverRef(db, w.driverId) : null,
@@ -557,6 +557,7 @@ export type ResultRow = {
 export type RaceView = {
 	race: RaceRef;
 	raceId: number;
+	schedule: NonNullable<Race["schedule"]>;
 	officialName: string;
 	grandPrix: GrandPrixRef;
 	/** Country hosting the Grand Prix. */
@@ -575,9 +576,9 @@ export type RaceView = {
 	qualifying: { position: string; driver: DriverRef; team: TeamRef; time: string | null; q1: string | null; q2: string | null; q3: string | null }[];
 	fastestLap: { driver: DriverRef; lap: number | null; time: string | null } | null;
 	standingsAfter: { drivers: { position: string; driver: DriverRef; points: number }[]; constructors: { position: string; team: TeamRef; points: number }[] };
-	/** Who led which laps (Jolpica, since 1996); null without lap data or when a universe changed the race. */
+	/** Who led which laps (F1DB); null without lap data or when a universe changed the race. */
 	lapsLed: { driver: DriverRef; laps: number; spans: [number, number][] }[] | null;
-	/** Lap-by-lap data available for this race (lap chart, pit stops from 2011, tyres from the race notes): loaded separately per race. */
+	/** Lap-by-lap data available for this race (lap chart, pit stops from 1994, tyres from the race notes): loaded separately per race. */
 	lapData: { chart: boolean; pitStops: boolean; sprintChart: boolean; tyres: boolean; dumpDate: string | null } | null;
 	/** Hand-entered race notes: weather, and safety cars, virtual safety cars and red flags (null when there are none). */
 	notes: { weather: Weather | null; neutralised: Neutralisation[] } | null;
@@ -623,10 +624,11 @@ export function raceView(db: Db, year: number, round: number, base?: Db): RaceVi
 	return {
 		race: raceRef(db, race),
 		raceId: race.id,
+		schedule: completed ? [] : race.schedule ?? [],
 		officialName: race.officialName,
 		grandPrix: gp ? grandPrixRef(db, gp.id) : { id: race.grandPrixId, name: race.officialName, country: null },
 		nation: gp ? nationRef(db, gp.country) : null,
-		circuit: circuitRef(db, race.circuitId),
+		circuit: circuitRef(db, race.circuitId, race.circuitName),
 		tyres: ids(results.map((r) => r.tyreId)).map((t) => tyreRef(db, t)),
 		laps: race.laps,
 		distance: race.distance,
@@ -668,13 +670,14 @@ function lapsLedSummary(db: Db, raceId: number): RaceView["lapsLed"] {
 
 function lapDataFlags(db: Db, race: Race): RaceView["lapData"] {
 	const tyres = raceNote(db, race.id)?.tyres ?? false;
-	// tyres can be entered before Jolpica has the race: its file then holds only them
-	if (!hasLapData(db, race.id)) return tyres ? { chart: false, pitStops: false, sprintChart: false, tyres, dumpDate: null } : null;
+	const chart = hasLapData(db, race.id);
+	const pitStops = !!db.meta.pitStopRaceIds?.includes(race.id) && !!lapLeaders(db, race.id);
+	if (!chart && !pitStops && !tyres) return null;
 	const meta = db.meta.jolpica;
 	return {
-		chart: true,
-		pitStops: meta?.pitStopsFrom != null && race.year >= meta.pitStopsFrom,
-		sprintChart: sprintLapLeaders(db, race.id) != null,
+		chart,
+		pitStops,
+		sprintChart: chart && !!meta?.sprintChartIds?.includes(race.id) && sprintLapLeaders(db, race.id) != null,
 		tyres,
 		dumpDate: meta?.dumpDate ?? null,
 	};
@@ -726,7 +729,7 @@ export type DriverView = {
 	};
 	nation: NationRef;
 	totals: CareerTotals & { entries: number; sprintWins: number; bestFinish: number | null; winRate: number };
-	/** Laps led in races with lap data (Jolpica, since `from`); null when the career is entirely before it. */
+	/** Laps led in races with lap data (F1DB, since `from`); null when the career is entirely before it. */
 	lapsLed: { laps: number; races: number; from: number; partial: boolean } | null;
 	realTotals: CareerTotals | null;
 	firstRace: RaceRef | null;
@@ -1327,7 +1330,7 @@ export function grandPrixView(db: Db, id: string): GrandPrixView | null {
 		}
 		return {
 			race: raceRef(db, race),
-			circuit: circuitRef(db, race.circuitId),
+			circuit: circuitRef(db, race.circuitId, race.circuitName),
 			completed: db.resultsByRace.has(race.id),
 			pole: p ? driverRef(db, p.driverId) : null,
 			winner: w ? driverRef(db, w.driverId) : null,

@@ -6,6 +6,8 @@ import type { EraRules } from "./points.ts";
 
 type N<T> = T | null;
 
+export type SessionSchedule = [session: string, date: string, timeUTC: string | null][];
+
 export type RawDataset = {
 	meta: {
 		source: string;
@@ -13,7 +15,8 @@ export type RawDataset = {
 		generatedAt: string;
 		firstYear: number;
 		lastCompletedYear: number;
-		/** Jolpica supplement (lap data, pit stops); absent when the dataset was built without it. */
+		pitStopRaceIds?: number[];
+		/** Jolpica supplement (lap charts); absent when the dataset was built without it. */
 		jolpica?: JolpicaMeta | null;
 	};
 	countries: [string, string, string, N<string>][];
@@ -24,8 +27,7 @@ export type RawDataset = {
 	tyres: [string, string, string][];
 	circuits: [string, string, string, string, string, number, number, string, string, number, number][];
 	grandsPrix: [string, string, string, string, string][];
-	/** The last, scheduled laps, is absent from data built before it was added. */
-	races: [number, number, number, string, string, string, string, number, number, number, 0 | 1, string, N<number>?][];
+	races: [number, number, number, string, string, string, string, number, number, number, 0 | 1, string, N<number>?, string?, N<SessionSchedule>?][];
 	results: RawResult[];
 	sprintResults: RawResult[];
 	qualifying: [number, N<number>, string, string, string, N<string>, N<string>, N<string>, N<string>][];
@@ -35,10 +37,10 @@ export type RawDataset = {
 	upcomingEntrants: [number, string, string, string][];
 	/** F1DB test drivers who never entered a race: [driverId, practice weekends, firstYear, lastYear, constructorIds]. */
 	thirdDrivers?: [string, number, number, number, string[]][];
-	/** Jolpica: race lap leaders, run-length encoded. */
+	/** F1DB: race lap leaders, run-length encoded. */
 	lapLeaders?: [number, LeadSpan[]][];
 	sprintLapLeaders?: [number, LeadSpan[]][];
-	/** Jolpica: fastest lap of each sprint: [raceId, driverId, lap, timeMs]. */
+	/** F1DB: fastest lap of each sprint: [raceId, driverId, lap, timeMs]. */
 	sprintFastestLaps?: [number, string, N<number>, number][];
 	/**
 	 * Hand-entered race notes (data/race-notes): [raceId, weather, neutralisations, has tyres (in the race file),
@@ -84,9 +86,7 @@ export type JolpicaMeta = {
 	lapsTo: number;
 	/** Latest race with lap data (later races aren't in the delayed dump yet). */
 	lastLapRaceId: number | null;
-	sprintLapsFrom: number | null;
-	pitStopsFrom: number | null;
-	sprintFastestLapsFrom?: number | null;
+	sprintChartIds?: number[];
 };
 
 export type SprintFastestLap = { raceId: number; driverId: string; lap: number | null; ms: number };
@@ -99,6 +99,7 @@ type RawResult = [
 	N<string>, N<string>, N<string>, N<number>, 0 | 1, 0 | 1, 0 | 1, N<number>, N<string>, 0 | 1,
 	// Driver of the Day: absent from data built before it was added
 	(0 | 1)?,
+	N<number>?,
 ];
 
 export type Country = { id: string; name: string; alpha2: string; demonym: string | null };
@@ -149,6 +150,8 @@ export type Race = {
 	qualifyingFormat: string;
 	/** The laps it was meant to run, when it was stopped short of them. */
 	scheduledLaps?: number;
+	circuitName?: string;
+	schedule?: SessionSchedule | null;
 };
 export type Result = {
 	raceId: number;
@@ -173,6 +176,7 @@ export type Result = {
 	grandSlam: boolean;
 	/** Voted Driver of the Day (from 2016). */
 	driverOfTheDay?: boolean;
+	lapsLed?: number | null;
 };
 export type QualifyingRow = {
 	raceId: number;
@@ -217,13 +221,13 @@ export type F1Data = {
 	upcomingEntrants: Entrant[];
 	/** Drivers who only ever took part in Friday practice (F1DB test drivers). */
 	thirdDrivers?: { driverId: string; weekends: number; firstYear: number; lastYear: number; constructorIds: string[] }[];
-	/** Jolpica lap leaders per race (real history; see laps.ts for universe-safe access). */
+	/** F1DB lap leaders per race (real history; see laps.ts for universe-safe access). */
 	lapLeaders?: Map<number, LeadSpan[]>;
 	sprintLapLeaders?: Map<number, LeadSpan[]>;
 	/** Signature of the real results each lap-led race's data belongs to (laps.ts). */
 	lapSig?: Map<number, string>;
 	sprintLapSig?: Map<number, string>;
-	/** Jolpica sprint fastest laps, with the signature of the sprint results they belong to. */
+	/** F1DB sprint fastest laps, with the signature of the sprint results they belong to. */
 	sprintFastestLaps?: Map<number, SprintFastestLap>;
 	sprintFastestSig?: Map<number, string>;
 	/** Hand-entered race notes, with the signature of the results they belong to (laps.ts raceNote). */
@@ -260,6 +264,7 @@ function hydrateResult(r: RawResult): Result {
 		tyreId: r[17] ?? null,
 		grandSlam: r[18] === 1,
 		...(r[19] === 1 ? { driverOfTheDay: true } : {}),
+		lapsLed: r[20],
 	};
 }
 
@@ -343,10 +348,10 @@ export function hydrate(raw: RawDataset): F1Data {
 			raw.grandsPrix.map(([id, name, fullName, shortName, country]) => [id, { id, name, fullName, shortName, country }]),
 		),
 		races: raw.races
-			.map(([id, year, round, date, grandPrixId, circuitId, officialName, laps, distance, courseLength, hasSprint, qf, scheduled]) => ({
+			.map(([id, year, round, date, grandPrixId, circuitId, officialName, laps, distance, courseLength, hasSprint, qf, scheduled, circuitName, schedule]) => ({
 				id, year, round, date, grandPrixId, circuitId, officialName, laps, distance, courseLength,
 				hasSprint: hasSprint === 1 || sprinted.has(id),
-				qualifyingFormat: qf,
+				qualifyingFormat: qf, circuitName, schedule,
 				...(scheduled != null && scheduled !== laps ? { scheduledLaps: scheduled } : {}),
 			}))
 			.sort((a, b) => a.year - b.year || a.round - b.round),

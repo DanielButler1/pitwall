@@ -1,4 +1,4 @@
-// Records built on lap-leader data (Jolpica, since 1996). Only races whose lap
+// Records built on lap-leader data (F1DB, since 1950). Only races whose lap
 // data still matches the Db's results count (see ../laps.ts), so a universe that
 // changed a race leaves it out instead of showing figures from the real race.
 

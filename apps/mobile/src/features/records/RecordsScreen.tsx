@@ -85,7 +85,7 @@ export function RecordsScreen() {
 					<Highlight key={h.meta.id} view={h} last={i === view.highlights.length - 1} onOpen={open} />
 				))}
 			</Section>
-			<Section title="All categories" description="From every World Championship result (F1DB), with laps led and other lap-by-lap records from Jolpica since 1996.">
+			<Section title="All categories" description="World Championship results and laps led from F1DB since 1950.">
 				<SearchField value={query} onChangeText={setQuery} placeholder="Search, e.g. youngest, Monaco" className="mx-4 mt-2" />
 				{query.trim() ? (
 					<Text variant="caption" className="px-4 pt-2">{`${items.filter((x) => x.type === "record").length} found`}</Text>

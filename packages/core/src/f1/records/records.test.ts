@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { hydrate, indexData, type Db } from "../dataset.ts";
 import { applyUniverse, type Change } from "../../universe/apply.ts";
 import { findRecord, fullCatalogue, recordIndex, recordPageView, recordRows } from "./index.ts";
-import { lapLeaders, lapsLedIn } from "../laps.ts";
+import { driverLapsLed, lapLeaders, lapsLedIn } from "../laps.ts";
 import type { Cell, RecordRow } from "./types.ts";
 import { dataFile } from "../../test-data.ts";
 
@@ -56,7 +56,6 @@ test("every available category computes on the real Db", () => {
 		const r = recordRows(db, m.id);
 		times.push([m.id, performance.now() - s]);
 		assert.ok(Array.isArray(r), m.id);
-		// nobody has won without leading a lap since lap data begins (1996)
 		if (!MAY_BE_EMPTY.has(m.id)) assert.ok(r!.length > 0, `${m.id} has rows`);
 		for (const row of r!.slice(0, 3)) {
 			assert.ok(Number.isFinite(row.value), `${m.id} value`);
@@ -72,12 +71,19 @@ test("every available category computes on the real Db", () => {
 
 const raceAt = (year: number, gp: string, d: Db = db) => d.races.find((r) => r.year === year && r.grandPrixId === gp)!;
 
-test("laps led records cover 1996 onwards", () => {
+test("laps led records cover 1950 onwards", () => {
 	const r = top("drivers/laps-led/laps");
 	assert.ok(r.value > 5000);
 	const m = findRecord("drivers/laps-led/laps")!;
-	assert.equal(m.coverage?.label, "Since 1996");
-	assert.ok(m.coverage?.note.includes("1996"));
+	assert.equal(m.coverage?.label, "Since 1950");
+	assert.ok(m.coverage?.note.includes("1950"));
+});
+
+test("laps-led records count each lap once even when a driver switched cars", () => {
+	for (const row of rows("drivers/laps-led/laps")) {
+		const id = String(idOf(row));
+		assert.equal(row.value, driverLapsLed(db, id).laps, id);
+	}
 });
 
 test("Abu Dhabi 2021: Verstappen took the lead on the last lap", () => {

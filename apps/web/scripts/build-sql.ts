@@ -166,7 +166,7 @@ CREATE TABLE entrants (           -- announced line-up of a season that has not 
   engine_id TEXT REFERENCES engines(id),
   driver_id TEXT REFERENCES drivers(id)
 );
-CREATE TABLE laps_led (           -- who led which laps (1996 onwards, Jolpica F1); one row per spell in the lead
+CREATE TABLE laps_led (           -- who led which laps (1950 onwards, F1DB); one row per spell in the lead
   race_id INTEGER REFERENCES races(id),
   session TEXT,                 -- 'race' or 'sprint'
   driver_id TEXT REFERENCES drivers(id),

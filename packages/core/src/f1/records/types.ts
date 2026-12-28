@@ -57,7 +57,7 @@ export type RecordMeta = {
 	description: string;
 	available: boolean;
 	unavailableReason?: string;
-	/** Limited data coverage (e.g. laps led only since 1996): a short badge label and an explanatory note. */
+	/** Limited data coverage (e.g. F1DB, since 1950): a short badge label and an explanatory note. */
 	coverage?: { label: string; note: string };
 	columns: Columns;
 };

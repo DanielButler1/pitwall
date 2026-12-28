@@ -36,7 +36,7 @@ async function phones() {
 		// adb on Windows ends lines with \r\n
 		const services = adb(["mdns", "services"], 15_000).split(/\r?\n/).filter((l) => l.includes("_adb-tls-connect")).map((l) => l.trim().split(/\s+/).at(-1));
 		for (const s of [...new Set(services)]) adb(["connect", s], 15_000);
-		const devices = adb(["devices"]).split(/\r?\n/).filter((l) => /\tdevice$/.test(l)).map((l) => l.split("\t")[0]);
+		const devices = adb(["devices"]).split(/\r?\n/).filter((l) => /\tdevice$/.test(l)).map((l) => l.split("\t")[0]).filter((id) => !id.startsWith("emulator-"));
 		if (devices.length) return devices;
 		await sleep(4000);
 	}

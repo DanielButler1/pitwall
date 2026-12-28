@@ -22,10 +22,19 @@ export const localJolpica = () => readJson(join(root, "jolpica", "jolpica-dump.j
 const headers = { "User-Agent": "pitwall-data-check", Accept: "application/vnd.github+json" };
 if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
 
-export async function latestF1db() {
-	const res = await fetch("https://api.github.com/repos/f1db/f1db/releases/latest", { headers });
+export async function latestF1db(pin = readSources().f1db) {
+	const beta = pin.includes("-beta");
+	const res = await fetch("https://api.github.com/repos/f1db/f1db/releases" + (beta ? "" : "/latest"), { headers });
 	if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
-	return (await res.json()).tag_name;
+	const data = await res.json();
+	// Follow betas only when opted in. Stable wins over beta for the same version.
+	const key = (tag) => tag.includes("-") ? tag : tag + "-stable";
+	let best = pin;
+	for (const r of beta ? data : [data]) {
+		if (r.draft || (r.prerelease && !r.tag_name.includes("-beta"))) continue;
+		if (key(r.tag_name).localeCompare(key(best), "en", { numeric: true }) > 0) best = r.tag_name;
+	}
+	return best;
 }
 
 /** The date of the newest free Jolpica dump, read from its redirect without downloading it. */

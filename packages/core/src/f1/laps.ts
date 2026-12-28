@@ -1,4 +1,4 @@
-// Lap-by-lap data from Jolpica (the Ergast successor), supplementing F1DB.
+// F1DB lap leaders and pit stops, supplemented by Jolpica charts.
 //
 // The main dataset carries only who led each lap (run-length encoded). Lap
 // charts and pit stops live in one file per race (data/laps/<raceId>.json on
@@ -13,8 +13,8 @@ import { resultsSig, type Db, type JolpicaMeta, type LeadSpan, type Neutralisati
 
 export type { LeadSpan, Neutralisation, RaceNote, Weather } from "./dataset.ts";
 
-/** First season with lap-by-lap race data (neither F1DB nor Jolpica has earlier lap leaders). */
-export const LAPS_FROM = 1996;
+/** First season with F1DB race lap leaders. */
+export const LAPS_FROM = 1950;
 
 /** Per-race file written by scripts/build-data.mjs. Arrays are indexed by lap - 1. */
 export type RaceLapFile = {
@@ -68,7 +68,7 @@ export function sprintLapLeaders(db: Db, raceId: number): LeadSpan[] | null {
 	return validLeaders(db, "sprint").get(raceId) ?? null;
 }
 
-/** Fastest lap of a sprint (Jolpica), or null when unknown or the universe changed the sprint. */
+/** Fastest lap of a sprint (F1DB), or null when unknown or the universe changed the sprint. */
 export function sprintFastestLap(db: Db, raceId: number): SprintFastestLap | null {
 	const fl = db.sprintFastestLaps?.get(raceId);
 	if (!fl) return null;
@@ -80,9 +80,14 @@ export function lapLedRaces(db: Db, which: Which = "race"): Map<number, LeadSpan
 	return validLeaders(db, which);
 }
 
-/** True when the race has lap data and the Db's results still match it (lap chart, pit stops). */
+/** True when the race has a Jolpica chart and its results still match. */
 export function hasLapData(db: Db, raceId: number): boolean {
-	return lapLeaders(db, raceId) != null;
+	const meta = db.meta.jolpica;
+	const race = db.raceById.get(raceId);
+	const last = meta?.lastLapRaceId && db.raceById.get(meta.lastLapRaceId);
+	return !!(meta && race && last && race.year >= meta.lapsFrom &&
+		(race.year < last.year || (race.year === last.year && race.round <= last.round)) &&
+		lapLeaders(db, raceId));
 }
 
 export type LapCoverage = {
@@ -102,10 +107,10 @@ export function lapCoverage(db: Db): LapCoverage {
 		const count = (m: Map<number, unknown> | undefined) => [...(m?.keys() ?? [])].filter((id) => db.raceById.has(id)).length;
 		return {
 			meta,
-			from: meta?.lapsFrom ?? LAPS_FROM,
-			to: meta?.lapsTo ?? LAPS_FROM,
+			from: LAPS_FROM,
+			to: db.meta.lastCompletedYear,
 			excluded: count(db.lapLeaders) - validLeaders(db, "race").size,
-			sprintFrom: meta?.sprintLapsFrom ?? null,
+			sprintFrom: db.sprintLapLeaders?.size ? 2021 : null,
 			sprintExcluded: count(db.sprintLapLeaders) - validLeaders(db, "sprint").size,
 			dumpDate: meta?.dumpDate ?? null,
 		};

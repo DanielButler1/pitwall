@@ -22,7 +22,7 @@ test("circuit file: layout, history, aliases", () => {
 	assert.equal(monza.races, monza.grandsPrix.reduce((n, g) => n + g.count, 0));
 	assert.ok(monza.winners[0].wins >= 5);
 	assert.equal(file.grandsPrix.italy, "Italian Grand Prix");
-	assert.equal(byId("interlagos").alias, "Interlagos");
+	assert.equal(byId("interlagos").name, "Interlagos");
 	assert.equal(byId("silverstone").alias, null);
 	assert.equal(byId("monaco").type, "STREET");
 	assert.ok(circuits.every((c) => c.races > 0 && c.length > 0 && c.turns > 0));

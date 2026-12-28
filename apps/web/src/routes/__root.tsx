@@ -63,12 +63,11 @@ function Layout() {
 				{meta.jolpica && (
 					<>
 						{" "}
-						Lap charts, laps led and pit stops:{" "}
+						Lap charts:{" "}
 						<a className="underline" href="https://github.com/jolpica/jolpica-f1">
 							Jolpica F1
 						</a>{" "}
-						(free non-commercial data dump{meta.jolpica.dumpDate && ` of ${meta.jolpica.dumpDate}`}, laps since {meta.jolpica.lapsFrom}, pit
-						stops since {meta.jolpica.pitStopsFrom}).
+						(free non-commercial data dump{meta.jolpica.dumpDate && ` of ${meta.jolpica.dumpDate}`}, laps since {meta.jolpica.lapsFrom}).
 					</>
 				)}{" "}
 				Not affiliated with Formula 1.{" "}

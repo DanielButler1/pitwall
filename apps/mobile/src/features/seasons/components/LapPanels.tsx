@@ -1,5 +1,5 @@
 // A race's lap chart, strategy and pit stops, from the per-race file (data/laps/<raceId>.json: Jolpica's
-// laps and pit stops, the race notes' tyres), fetched only when one of those sections opens
+// laps, F1DB's pit stops, the race notes' tyres), fetched only when one of those sections opens
 // (apps/web race-laps.tsx).
 
 import { useQuery } from "@tanstack/react-query";

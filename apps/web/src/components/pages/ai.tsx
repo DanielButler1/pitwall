@@ -18,7 +18,7 @@ export type AiView = {
 	drivers: number;
 	records: number;
 	f1dbRelease: string | null;
-	jolpica: { dumpDate: string | null; lapsFrom: number; pitStopsFrom: number | null } | null;
+	jolpica: { dumpDate: string | null; lapsFrom: number } | null;
 };
 
 const QUESTIONS: { text: string; icon: React.ReactNode }[] = [
@@ -221,7 +221,7 @@ export function AiPage({ view }: { view: AiView }) {
 				<Card>
 					<CardContent className="text-muted-foreground max-w-3xl space-y-3 leading-relaxed">
 						<p>
-							The data updates after every Grand Prix. Lap charts, laps led and pit stops start in {view.jolpica?.lapsFrom ?? 1996} and run about two weeks behind.
+							The data updates after every Grand Prix. Lap leaders start in 1950 and pit stops in 1994. Lap charts start in {view.jolpica?.lapsFrom ?? 1996} and run about two weeks behind.
 							Stewards' decisions start in 2019.
 						</p>
 						<p>
@@ -243,7 +243,7 @@ export function AiPage({ view }: { view: AiView }) {
 							{view.f1dbRelease && ` ${view.f1dbRelease}`} (CC BY 4.0)
 							{view.jolpica && (
 								<>
-									; lap charts, laps led and pit stops: <a className="text-foreground underline" href="https://github.com/jolpica/jolpica-f1">Jolpica F1</a> (free
+									; lap charts: <a className="text-foreground underline" href="https://github.com/jolpica/jolpica-f1">Jolpica F1</a> (free
 									non-commercial data dump{view.jolpica.dumpDate && ` of ${view.jolpica.dumpDate}`})
 								</>
 							)}

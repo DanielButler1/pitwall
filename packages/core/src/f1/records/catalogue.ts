@@ -689,22 +689,17 @@ type Impl = {
 };
 
 const SPRINT_FL = {
-	label: "From Jolpica",
-	note: "F1DB doesn't record sprint fastest laps; they come from Jolpica, which has every sprint since the format began in 2021 (the latest one is added when Jolpica's delayed dump includes it).",
+	label: "Since 2021",
+	note: "F1DB records the fastest lap of every sprint since the format began in 2021.",
 };
 
-/** Lap-leader data (Jolpica) starts in 1996; nothing earlier exists in F1DB or Jolpica. */
 const LAPS = {
-	label: "Since 1996",
-	note: "Who led each lap comes from Jolpica's lap-by-lap data, which starts in 1996. Neither F1DB nor Jolpica has lap leaders for earlier races, so they aren't counted. The latest races are added when Jolpica's delayed dump (about two weeks behind) includes them.",
-};
-const LAPS_DEBUT = {
-	label: "Since 1996",
-	note: `${LAPS.note} To keep "first" meaningful, only those whose first Grand Prix was in 1996 or later are listed.`,
+	label: "Since 1950",
+	note: "F1DB records who led each lap from the first World Championship race in 1950.",
 };
 const SPRINT_LAPS = {
-	label: "Sprints since 2024",
-	note: "Sprint lap positions come from Jolpica and are complete from 2024 (2021-22 sprints have none and 2023 only some), so earlier sprints aren't counted.",
+	label: "Since 2021",
+	note: "F1DB records who led each sprint lap since the first sprint in 2021.",
 };
 
 function lapsLedImpl(kind: Kind, leaf: string, who: string): Impl {
@@ -722,11 +717,11 @@ function lapsLedImpl(kind: Kind, leaf: string, who: string): Impl {
 		case "deboutenbout":
 			return { ...base, compute: (db) => A.total(c("ledStartToFinish")(db), { share: false }), description: "Most races led from start to finish (every lap).", value: "Races" };
 		case "chronologie":
-			return { coverage: LAPS_DEBUT, compute: debut((db) => A.chronology(c("gpsLed")(db))), description: `Every ${who.toLowerCase()} in order of the first Grand Prix they led.`, value: "Date" };
+			return { coverage: LAPS, compute: debut((db) => A.chronology(c("gpsLed")(db))), description: `Every ${who.toLowerCase()} in order of the first Grand Prix they led.`, value: "Date" };
 		case "age":
-			return { coverage: LAPS_DEBUT, compute: debut((db) => A.age(c("gpsLed")(db), "youngest")), description: "Youngest drivers to lead a lap.", value: "Age" };
+			return { coverage: LAPS, compute: debut((db) => A.age(c("gpsLed")(db), "youngest")), description: "Youngest drivers to lead a lap.", value: "Age" };
 		case "age-nation":
-			return { coverage: LAPS_DEBUT, compute: (db) => A.ageByNation({ db, kind, metric: "gpsLedDebut" }, "youngest"), description: "Youngest driver of each nation to lead a lap.", value: "Age", subject: "Driver / nation" };
+			return { coverage: LAPS, compute: (db) => A.ageByNation({ db, kind, metric: "gpsLedDebut" }, "youngest"), description: "Youngest driver of each nation to lead a lap.", value: "Age", subject: "Driver / nation" };
 		case "doyen":
 			return { ...base, compute: (db) => A.age(c("gpsLed")(db), "oldest"), description: "Oldest drivers to lead a lap (age at the last race they led).", value: "Age" };
 		case "gp-consecutif":
@@ -739,7 +734,7 @@ function lapsLedImpl(kind: Kind, leaf: string, who: string): Impl {
 		case "ecart":
 			return { ...base, compute: (db) => A.gapBetween(c("gpsLed")(db)), description: "Longest waits between two Grands Prix led.", value: "Time" };
 		case "interval":
-			return { coverage: LAPS_DEBUT, compute: debut((db) => A.firstToLast(c("gpsLed")(db))), description: "Longest time between the first and the last Grand Prix led.", value: "Time" };
+			return { coverage: LAPS, compute: debut((db) => A.firstToLast(c("gpsLed")(db))), description: "Longest time between the first and the last Grand Prix led.", value: "Time" };
 		case "tour-annee":
 			return { ...base, compute: (db) => A.inYear(c("lapsLed")(db)), description: "Most laps led in a season.", value: "Laps led", detail: "Season" };
 		case "kms-annee":
@@ -751,7 +746,7 @@ function lapsLedImpl(kind: Kind, leaf: string, who: string): Impl {
 		case "annee-consecutive":
 			return { ...base, compute: (db) => A.consecutiveYears(c("gpsLed")(db)), description: "Most consecutive seasons with at least one lap led.", value: "Seasons" };
 		case "gp-avant":
-			return { coverage: LAPS_DEBUT, compute: debut((db) => A.before(c("gpsLed")(db))), description: "Fewest Grands Prix needed to lead a first lap (1 = on debut).", value: "GP #" };
+			return { coverage: LAPS, compute: debut((db) => A.before(c("gpsLed")(db))), description: "Fewest Grands Prix needed to lead a first lap (1 = on debut).", value: "GP #" };
 		case "sans-victoire":
 			return { ...base, compute: (db) => A.totalWithout(c("lapsLed")(db), ["wins"]), description: `Most laps led by ${plural} that never won a Grand Prix.`, value: "Laps led" };
 		case "tour-gp":
@@ -786,7 +781,7 @@ function implFor(section: string, family: string, leaf: string): Impl {
 	if (leaf === "sans-tour-en-tete" && family === "victoire")
 		return { coverage: LAPS, compute: (db) => L.eventsByDriver(db, "winWithoutLeading"), description: "Wins without leading a single lap (the win came after the race, e.g. when the driver first across the line was penalised).", value: "Wins", detail: "Races" };
 	if (leaf === "sans-tour-en-tete")
-		return { coverage: LAPS_DEBUT, compute: (db) => L.startsWithoutLeading(db), description: "Most Grands Prix started without ever leading a lap.", value: "GPs", detail: "Seasons" };
+		return { coverage: LAPS, compute: (db) => L.startsWithoutLeading(db), description: "Most Grands Prix started without ever leading a lap.", value: "GPs", detail: "Seasons" };
 
 	const ctx = (metric: MetricId) => ({ kind, metric });
 	const g = (metric: MetricId) => (db: Db) => ({ db, ...ctx(metric) });
@@ -800,7 +795,7 @@ function implFor(section: string, family: string, leaf: string): Impl {
 			return {
 				coverage: SPRINT_FL,
 				compute: (db) => A.total({ db, kind, metric: "sprintFastestLaps" }),
-				description: "Most fastest laps in sprint races (from Jolpica; F1DB doesn't record them).",
+				description: "Most fastest laps in sprint races.",
 				value: "Fastest laps",
 			};
 		const metric = m[leaf];

@@ -106,7 +106,7 @@ function NoteCard({ icon, title, note, trigger, className }: { icon: React.React
 	);
 }
 
-/** "Since 1996"-style badge for categories with limited data coverage; the hover card explains why. */
+/** "Since 1950"-style badge for categories with limited data coverage; the hover card explains why. */
 function CoverageBadge({ coverage, className }: { coverage: NonNullable<RecordMeta["coverage"]>; className?: string }) {
 	return (
 		<NoteCard
@@ -219,8 +219,7 @@ export function RecordsPage({ view }: { view: RecordsIndexView }) {
 	return (
 		<Page>
 			<PageHeader title="Records" eyebrow="Formula 1 World Championship · since 1950">
-				Hundreds of records for drivers, constructors, engines, nations and Grands Prix, computed from every World Championship result (F1DB), with laps led and
-				other lap-by-lap records from Jolpica since 1996.
+				Hundreds of records for drivers, constructors, engines, nations and Grands Prix, computed from every World Championship result and lap leader in F1DB.
 			</PageHeader>
 
 			<div className="grid grid-cols-1 gap-x-8 gap-y-12 md:grid-cols-2 xl:grid-cols-4">

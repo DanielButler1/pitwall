@@ -31,7 +31,7 @@ test("file: recognisable drivers and constructors", () => {
 	const ham = byId("lewis-hamilton");
 	assert.equal(ham.kind, "driver");
 	assert.ok(ham.wins >= 100 && ham.lapsLed! > 5000);
-	assert.equal(byId("ayrton-senna").lapsLed, null); // career before lap data
+	assert.equal(byId("ayrton-senna").lapsLed, 2931);
 	assert.equal(byId("ferrari").kind, "team");
 	assert.ok(entities.filter((e) => e.kind === "driver").every((e) => e.starts >= 30 || e.wins > 0));
 	assert.ok(entities.filter((e) => e.kind === "team").every((e) => e.starts >= 50));

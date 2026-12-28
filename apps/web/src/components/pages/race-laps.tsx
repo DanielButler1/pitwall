@@ -1,7 +1,7 @@
 "use client";
 
 // Lap chart, strategy and pit stops of one race, from the per-race file
-// (data/laps/<raceId>.json: Jolpica's laps and pit stops, and the race notes'
+// (data/laps/<raceId>.json: Jolpica's laps, F1DB's pit stops, and the race notes'
 // tyres). Server pages pass the file in; universe pages fetch
 // /data/laps/<raceId>.json on demand (the race page only offers these tabs
 // when the race's results still match the real race).
@@ -68,7 +68,7 @@ function Missing({ what }: { what: string }) {
 					<CircleAlert />
 				</EmptyMedia>
 				<EmptyTitle>No {what} for this race</EmptyTitle>
-				<EmptyDescription>The lap data file couldn&apos;t be loaded. Run the data update to fetch the Jolpica dump.</EmptyDescription>
+				<EmptyDescription>The lap data file couldn&apos;t be loaded. Run the data update to rebuild the race files.</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
 	);

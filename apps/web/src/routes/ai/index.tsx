@@ -29,7 +29,7 @@ const load = createServerFn({ method: "GET" }).handler(async () => {
 				records: recordIndex().length,
 				f1dbRelease: meta.release?.tag ?? null,
 				jolpica: meta.jolpica
-					? { dumpDate: meta.jolpica.dumpDate, lapsFrom: meta.jolpica.lapsFrom, pitStopsFrom: meta.jolpica.pitStopsFrom }
+					? { dumpDate: meta.jolpica.dumpDate, lapsFrom: meta.jolpica.lapsFrom }
 					: null,
 			},
 		},

@@ -36,14 +36,14 @@ function instructions(db: Db) {
 	const { meta } = db;
 	return `Pitwall (${SITE_URL}) answers questions about Formula 1 World Championship history, ${meta.firstYear} to today: seasons, races, results, qualifying, standings, drivers, constructors, engines, tyres, circuits, Grands Prix, nations and ~580 record categories.
 
-DATA CREDITS (required): the data comes from ${f1db}${jolpica ? ` and ${jolpica}, which supplies lap-by-lap positions and times, laps led and pit stops (1996 onwards)` : ""}. Whenever you present results from these tools, credit the sources, for example: "Data: F1DB (CC BY 4.0)${jolpica ? "; lap data: Jolpica F1" : ""}, via Pitwall". Mention Jolpica F1 whenever an answer uses laps led, lap charts, lap times or pit stops. Jolpica's data is for non-commercial use only. Where a tool returns a "url", link to that Pitwall page so the reader can see more.
+DATA CREDITS (required): the data comes from ${f1db}${jolpica ? ` and ${jolpica}, which supplies lap-by-lap positions and times (1996 onwards)` : ""}. Whenever you present results from these tools, credit the sources, for example: "Data: F1DB (CC BY 4.0)${jolpica ? "; lap data: Jolpica F1" : ""}, via Pitwall". Mention Jolpica F1 whenever an answer uses lap charts or lap times. Jolpica's data is for non-commercial use only. Where a tool returns a "url", link to that Pitwall page so the reader can see more.
 
 HOW TO WORK:
 1. Find ids first: call "search" with a name (driver, team, circuit, Grand Prix, engine, tyre maker, nation, season). Ids look like 'lewis-hamilton', 'red-bull', 'monaco'.
 2. Use the specific tools (get_driver, get_race, get_season, get_record, compare, teammates, ...) for standard questions; they return the same figures the website shows, with official historic scoring rules applied.
 3. For anything niche, combine calls or use SQL: call describe_schema once, then run_sql (SQLite, read-only, one SELECT per call, up to 500 rows). Build answers in several queries when needed. Count race starts with position_text NOT IN ('DNQ','DNPQ','DNP','DNS').
 4. Records: list_records finds categories (e.g. 'consecutive wins'), get_record returns the ranking.
-Data is updated after each Grand Prix (lap data runs about two weeks behind). Say when a figure covers only part of history (laps led, lap times and pit stops start in 1996; stewards' decisions in 2019).`;
+Data is updated after each Grand Prix (lap charts run about two weeks behind). Say when a figure covers only part of history (laps led start in 1950, pit stops in 1994 and lap times in 1996; stewards' decisions in 2019).`;
 }
 
 /* ------------------------------------------------------------- helpers --- */
@@ -380,7 +380,7 @@ export function createPitwallServer(): McpServer {
 			inputSchema: {},
 			annotations: READ_ONLY,
 		},
-		async () => ({ content: [{ type: "text", text: `${await describeSchema()}\n\n-- Source: ${f1db}${jolpica ? `; laps_led: ${jolpica}` : ""}` }] }),
+		async () => ({ content: [{ type: "text", text: `${await describeSchema()}\n\n-- Source: ${f1db}` }] }),
 	);
 
 	server.registerTool(

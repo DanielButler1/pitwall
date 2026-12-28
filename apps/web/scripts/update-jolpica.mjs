@@ -1,6 +1,6 @@
 // Downloads the latest free Jolpica F1 database dump (CSV) into ./jolpica,
 // which scripts/build-data.mjs uses as a supplement to F1DB (lap-by-lap
-// positions and times, pit stops).
+// positions and times).
 //
 //   node scripts/update-jolpica.mjs
 //   JOLPICA_DUMP_URL=https://... node scripts/update-jolpica.mjs

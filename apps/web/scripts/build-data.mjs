@@ -3,15 +3,13 @@
 //
 //   node scripts/build-data.mjs            (reads ./f1db)
 //   F1DB_DIR=/path/to/f1db node scripts/build-data.mjs
-//   node scripts/update-f1db.mjs           (fetches the latest release into ./f1db)
+//   node scripts/update-f1db.mjs           (fetches the pinned release into ./f1db)
 //   node scripts/update-jolpica.mjs        (fetches the Jolpica dump into ./jolpica)
 //
 // Writes data/f1.json (server) and public/data/f1.json (browser). Row arrays are
 // stored as tuples to keep the payload small; packages/core/src/f1/dataset.ts hydrates them.
 //
-// When ./jolpica (or JOLPICA_DIR) holds a Jolpica CSV dump, it supplements F1DB
-// (see scripts/lib/jolpica.mjs): lap leaders go into f1.json, and per-race lap
-// charts and pit stops into data/laps/<raceId>.json and public/data/laps/.
+// F1DB supplies lap leaders and pit stops. Jolpica adds per-driver lap charts.
 // Hand-entered race notes in data/race-notes/ (safety cars, tyres, weather) are
 // checked and merged in too (see scripts/lib/race-notes.mjs).
 
@@ -64,8 +62,22 @@ if (existsSync(releaseFile)) {
 const jolpicaDir = resolve(process.env.JOLPICA_DIR ?? join(root, "jolpica"));
 const jolpica = buildJolpica(jolpicaDir, { races, drivers, grandsPrix, raceResults, sprintResults });
 
+const lapFiles = new Map(jolpica?.files);
+const pitStops = Map.groupBy(load("races-pit-stops"), (p) => p.raceId);
+for (const [raceId, stops] of pitStops) {
+	const file = lapFiles.get(raceId) ?? { raceId };
+	file.pitStops = stops.map((p) => [p.driverId, p.stop, p.lap, p.timeMillis]);
+	lapFiles.set(raceId, file);
+}
+
+function leaders(name) {
+	return [...Map.groupBy(load(name), (l) => l.raceId)].map(([id, rows]) => [
+		id, rows.sort((a, b) => a.fromLap - b.fromLap).map((l) => [l.driverId, l.fromLap, l.toLap]),
+	]);
+}
+
 // hand-entered race notes (safety cars, tyres, weather): see data/race-notes/README.md
-const notes = buildRaceNotes(join(root, "data", "race-notes"), { races, drivers, raceResults }, jolpica?.files);
+const notes = buildRaceNotes(join(root, "data", "race-notes"), { races, drivers, raceResults }, lapFiles);
 for (const w of notes.warnings) console.log(`  race notes: ${w}`);
 if (notes.errors.length) throw new Error(`Race notes (data/race-notes) need fixing:\n  ${notes.errors.join("\n  ")}`);
 
@@ -80,6 +92,21 @@ if (calendar.errors.length) throw new Error(`Calendars (data/calendar) need fixi
 const resultYears = raceResults.map((r) => r.year);
 const lastCompletedYear = Math.max(...resultYears);
 
+const completed = new Set(raceResults.map((r) => r.raceId));
+function schedule(race) {
+	if (completed.has(race.id)) return null;
+	const sessions = [
+		["Practice 1", race.freePractice1Date, race.freePractice1Time],
+		["Practice 2", race.freePractice2Date, race.freePractice2Time],
+		["Practice 3", race.freePractice3Date, race.freePractice3Time],
+		["Sprint qualifying", race.sprintQualifyingDate, race.sprintQualifyingTime],
+		["Sprint", race.sprintRaceDate, race.sprintRaceTime],
+		["Qualifying", race.qualifyingDate, race.qualifyingTime],
+		["Race", race.date, race.time],
+	];
+	return sessions.filter(([, date]) => date).sort((a, b) => (a[1] + a[2]).localeCompare(b[1] + b[2]));
+}
+
 const dataset = {
 	meta: {
 		source: "F1DB",
@@ -87,7 +114,7 @@ const dataset = {
 		generatedAt: new Date().toISOString(),
 		firstYear: Math.min(...resultYears),
 		lastCompletedYear,
-		// Jolpica supplement (lap data, pit stops), or null when ./jolpica is absent
+		pitStopRaceIds: [...pitStops.keys()],
 		jolpica: jolpica?.meta ?? null,
 	},
 	// [id, name, alpha2, demonym]
@@ -112,20 +139,20 @@ const dataset = {
 	]),
 	// [id, name, fullName, shortName, countryId]
 	grandsPrix: grandsPrix.map((g) => [g.id, g.name, g.fullName, g.shortName, g.countryId]),
-	// [id, year, round, date, grandPrixId, circuitId, officialName, laps, distance, courseLength, hasSprint, qualifyingFormat, scheduledLaps]
+	// [id, year, round, date, grandPrixId, circuitId, officialName, laps, distance, courseLength, hasSprint, qualifyingFormat, scheduledLaps, circuitName, schedule]
 	races: races.map((r) => [
 		r.id, r.year, r.round, r.date, r.grandPrixId, r.circuitId, r.officialName,
-		r.laps, r.distance, r.courseLength, flag(r.sprintRaceDate), r.qualifyingFormat, nn(r.scheduledLaps),
+		r.laps, r.distance, r.courseLength, flag(r.sprintRaceDate), r.qualifyingFormat, nn(r.scheduledLaps), r.circuitName, schedule(r),
 	]).concat(calendar.races),
 	// [raceId, positionNumber, positionText, driverId, constructorId, engineId, number,
 	//  grid, laps, time, gap, reasonRetired, points, fastestLap, pole, sharedCar, qualifyingPosition, tyreId, grandSlam,
-	//  driverOfTheDay]
+	//  driverOfTheDay, lapsLed]
 	results: raceResults.map((r) => [
 		r.raceId, nn(r.positionNumber), r.positionText, r.driverId, r.constructorId,
 		r.engineManufacturerId, nn(r.driverNumber), nn(r.gridPositionNumber), nn(r.laps),
 		nn(r.time), nn(r.gap), nn(r.reasonRetired), nn(r.points), flag(r.fastestLap),
 		flag(r.polePosition), flag(r.sharedCar), nn(r.qualificationPositionNumber),
-		nn(r.tyreManufacturerId), flag(r.grandSlam), flag(r.driverOfTheDay),
+		nn(r.tyreManufacturerId), flag(r.grandSlam), flag(r.driverOfTheDay), r.lapsLed,
 	]),
 	// same tuple shape as results
 	sprintResults: sprintResults.map((r) => [
@@ -133,7 +160,7 @@ const dataset = {
 		r.engineManufacturerId, nn(r.driverNumber), nn(r.gridPositionNumber), nn(r.laps),
 		nn(r.time), nn(r.gap), nn(r.reasonRetired), nn(r.points), flag(r.fastestLap),
 		flag(r.polePosition), flag(r.sharedCar), nn(r.qualificationPositionNumber),
-		nn(r.tyreManufacturerId), flag(r.grandSlam), flag(r.driverOfTheDay),
+		nn(r.tyreManufacturerId), flag(r.grandSlam), flag(r.driverOfTheDay), r.lapsLed,
 	]),
 	// [raceId, positionNumber, positionText, driverId, constructorId, time, q1, q2, q3]
 	qualifying: qualifying.map((q) => [
@@ -176,12 +203,11 @@ const dataset = {
 		for (const e of seasonEntrantsDrivers) if (test.has(e.driverId) && !by.has(e.driverId)) by.set(e.driverId, { races: new Set(), years: new Set([e.year]), teams: new Set([e.constructorId]) });
 		return [...by].map(([id, x]) => [id, x.races.size, Math.min(...x.years), Math.max(...x.years), [...x.teams]]);
 	})(),
-	// Jolpica: leader of every race lap, run-length encoded: [raceId, [[driverId, fromLap, toLap], ...]]
-	lapLeaders: jolpica?.lapLeaders ?? [],
-	// same for sprint races (only sprints with complete lap positions)
-	sprintLapLeaders: jolpica?.sprintLapLeaders ?? [],
-	// Jolpica: fastest lap of each sprint race: [raceId, driverId, lap, timeMs]
-	sprintFastestLaps: jolpica?.sprintFastestLaps ?? [],
+	lapLeaders: leaders("races-leading-laps"),
+	sprintLapLeaders: leaders("races-sprint-leading-laps"),
+	sprintFastestLaps: load("races-sprint-fastest-laps")
+		.filter((f) => f.positionNumber === 1)
+		.map((f) => [f.raceId, f.driverId, f.lap, f.timeMillis]),
 	// race notes: [raceId, weather, [[SC|VSC|RF, fromLap, toLap], ...], has tyres (in the race's lap file),
 	//  [[driverId, [compound, ...]], ...] where tyres were entered, for the race facts]
 	raceNotes: notes.rows,
@@ -205,13 +231,12 @@ for (const out of [join(root, "data", "f1.json"), join(root, "public", "data", "
 	console.log(`Facts: ${db.races.filter((r) => db.resultsByRace.has(r.id)).length} races, ${Math.round(facts.length / 1024)} KB`);
 }
 // per-race lap charts, pit stops and tyres, loaded on demand by the race page
-const raceFiles = new Map(jolpica?.files ?? []);
-for (const [raceId, extra] of notes.files) raceFiles.set(raceId, { raceId, ...raceFiles.get(raceId), ...extra });
+for (const [raceId, extra] of notes.files) lapFiles.set(raceId, { raceId, ...lapFiles.get(raceId), ...extra });
 for (const dir of [join(root, "data", "laps"), join(root, "public", "data", "laps")]) {
 	rmSync(dir, { recursive: true, force: true });
-	if (!raceFiles.size) continue;
+	if (!lapFiles.size) continue;
 	mkdirSync(dir, { recursive: true });
-	for (const [raceId, file] of raceFiles) writeFileSync(join(dir, `${raceId}.json`), JSON.stringify(file));
+	for (const [raceId, file] of lapFiles) writeFileSync(join(dir, `${raceId}.json`), JSON.stringify(file));
 }
 console.log(`Calendars: ${calendar.years.length ? `${calendar.years.join(", ")} (${calendar.races.length} races, ${calendar.entrants.length} drivers, ${calendar.drivers.length} new to F1DB)` : "none needed"}`);
 console.log(`Stewards: ${stewards.count.races} races, ${stewards.count.decisions} decisions`);
@@ -221,8 +246,7 @@ if (jolpica) {
 	const r = jolpica.report;
 	console.log(
 		`Jolpica dump ${jolpica.meta.dumpDate ?? "(undated)"}: laps ${jolpica.meta.lapsFrom}-${jolpica.meta.lapsTo}, ` +
-			`sprint laps from ${jolpica.meta.sprintLapsFrom ?? "-"}, pit stops from ${jolpica.meta.pitStopsFrom ?? "-"}; ` +
-			`${r.rounds.mapped} rounds mapped, ${r.drivers.mapped} drivers mapped ` +
+				`${r.rounds.mapped} rounds mapped, ${r.drivers.mapped} drivers mapped ` +
 			`(dob+name ${r.drivers.dobName}, dob only ${r.drivers.dobOnly}, name only ${r.drivers.name}, overrides ${r.drivers.override}); ` +
 			`${jolpica.files.size} race files, ${(sizes.reduce((a, b) => a + b, 0) / 1024 / 1024).toFixed(1)} MB ` +
 			`(median ${(sizes[sizes.length >> 1] / 1024).toFixed(1)} KB, max ${(sizes[sizes.length - 1] / 1024).toFixed(1)} KB)`,
@@ -233,12 +257,11 @@ if (jolpica) {
 		["laps without a position", r.noPosition],
 		["drivers with laps but no F1DB result", r.notInResults],
 		["lap count differs from the F1DB winner", r.lapCountMismatch],
-		["laps without a leader", r.leaderGaps],
 	]) {
 		const n = Array.isArray(list) ? list.length : list;
 		if (n) console.log(`  ${label}: ${n}${Array.isArray(list) ? ` (${list.slice(0, 8).join("; ")}${list.length > 8 ? "; ..." : ""})` : ""}`);
 	}
-} else console.log(`No Jolpica dump in ${jolpicaDir}: lap data skipped (run node scripts/update-jolpica.mjs).`);
+} else console.log(`No Jolpica dump in ${jolpicaDir}: lap charts skipped (run node scripts/update-jolpica.mjs).`);
 console.log(
 	`F1 dataset: ${dataset.races.length} races, ${dataset.results.length} results, ` +
 		`${dataset.drivers.length} drivers, ${(json.length / 1024 / 1024).toFixed(1)} MB ` +

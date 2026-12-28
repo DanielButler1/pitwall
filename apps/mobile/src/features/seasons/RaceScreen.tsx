@@ -14,10 +14,12 @@ import { NativeAdSlot } from "@/features/ads/NativeAdSlot";
 import { factsFor, sprintFacts } from "@pitwall/core/f1/race-facts";
 import { FactList } from "@/components/facts";
 import { createUniverse } from "@/features/lab/engine/store";
+import { useLayout } from "@/hooks/useLayout";
 import { cn } from "@/lib/cn";
 import { fmtDate, num } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { href, useOpen } from "@/lib/links";
+import { LapsLed } from "./components/Leadership";
 import { LapChartPanel, StrategyPanel } from "./components/LapPanels";
 import { PrevNext } from "./components/PrevNext";
 import { shareLink } from "./share";
@@ -27,37 +29,37 @@ type Tab = "race" | "sprint" | "qualifying" | "laps" | "strategy";
 
 const WEATHER = { dry: { icon: Sun, label: "Dry race" }, wet: { icon: CloudRain, label: "Wet race" }, mixed: { icon: CloudSunRain, label: "Mixed conditions" } } as const;
 
-const ResultLine = memo(function ResultLine({ r, fastest, open }: { r: ResultRow; fastest: RaceView["fastestLap"] | null; open(path: string): void }) {
+const ResultLine = memo(function ResultLine({ r, showFlag, open }: { r: ResultRow; showFlag: boolean; open(path: string): void }) {
 	const pos = Number(r.position);
 	const gained = r.grid != null && r.grid > 0 && pos > 0 ? r.grid - pos : null;
 	const team = `${r.team.name}${r.engine && r.engine.name !== r.team.name ? ` · ${r.engine.name}` : ""}`;
 	const real = r.realPosition != null && r.realPosition !== r.position && r.realPosition !== "–" ? `real ${r.realPosition} · ` : "";
 	const label = [`${r.position}, ${r.driver.name}, ${r.team.name}`, r.timeOrStatus, r.points ? `${num(r.points)} points` : null, r.grid ? `from grid ${r.grid}` : null, r.fastestLap ? "fastest lap" : null].filter(Boolean).join(", ");
 	return (
-		<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => open(href.driver(r.driver.id))} className="flex-row items-center gap-3 pl-4 active:bg-accent">
+		<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => open(href.driver(r.driver.id))} className="flex-row items-center gap-1.5 pl-3 active:bg-accent">
 			<PosCell text={r.position} />
-			<View className="min-h-[56px] flex-1 flex-row items-center gap-3 border-b border-border py-2.5 pr-4">
+			<View className="min-h-[56px] flex-1 flex-row items-center gap-1.5 border-b border-border py-2.5 pr-3">
 				<View className="flex-1">
 					<View className="flex-row items-center gap-1.5">
-						<Text variant="body" numberOfLines={1} className="shrink font-semibold">
+						{showFlag && <Flag code={r.driver.country} />}
+						<Text variant="label" className="shrink">
 							{r.driver.name}
 						</Text>
-						{r.fastestLap ? <Icon icon={Timer} tone="primary" size={13} /> : null}
 					</View>
-					<Text variant="caption" numberOfLines={1}>
-						{real}
-						{team}
-					</Text>
+					<View className="flex-row items-center gap-1">
+						{r.fastestLap && <Icon icon={Timer} tone="primary" size={13} />}
+						<Text variant="caption" className="shrink">{real}{team}</Text>
+					</View>
 				</View>
-				<View className="max-w-[96px] items-end">
+				<View className="w-[84px] items-end">
 					<Text variant="label" className="tabular-nums">
 						{r.points ? num(r.points) : " "}
 					</Text>
-					<Text variant="caption" numberOfLines={1} className="tabular-nums">
+					<Text variant="caption" className="text-right text-[11px] tabular-nums">
 						{r.timeOrStatus ?? ""}
 					</Text>
 				</View>
-				<View className="w-11 items-end">
+				<View className="w-8 items-end">
 					<Text variant="caption" className="tabular-nums text-foreground">
 						{r.grid ? r.grid : r.grid === 0 ? "Pit" : "–"}
 					</Text>
@@ -70,23 +72,25 @@ const ResultLine = memo(function ResultLine({ r, fastest, open }: { r: ResultRow
 	);
 });
 
-function ResultsList({ rows, fastest }: { rows: ResultRow[]; fastest: RaceView["fastestLap"] | null }) {
+function ResultsList({ rows }: { rows: ResultRow[] }) {
 	const open = useOpen();
+	const { width } = useLayout();
 	return (
 		<View>
-			<View className="flex-row items-end gap-3 border-b border-border px-4 pb-1.5">
+			<View className="flex-row items-end gap-1.5 border-b border-border px-3 pb-1.5">
+				<Text variant="caption" className="w-10">Pos</Text>
 				<Text variant="caption" className="flex-1">
 					Driver
 				</Text>
 				<Text variant="caption" className="text-right">
 					Pts / time
 				</Text>
-				<Text variant="caption" className="w-11 text-right">
+				<Text variant="caption" className="w-8 text-right">
 					Grid
 				</Text>
 			</View>
 			{rows.map((r, i) => (
-				<ResultLine key={r.driver.id + i} r={r} fastest={fastest} open={open} />
+				<ResultLine key={r.driver.id + i} r={r} showFlag={width >= 360} open={open} />
 			))}
 		</View>
 	);
@@ -120,30 +124,10 @@ function Qualifying({ view }: { view: RaceView }) {
 	);
 }
 
-const spanText = (spans: [number, number][]) => spans.map(([a, b]) => (a === b ? String(a) : `${a}–${b}`)).join(", ");
-
 function RaceContext({ view }: { view: RaceView }) {
 	const open = useOpen();
 	return (
 		<>
-			{view.lapsLed?.length ? (
-				<Section title="Laps led">
-					{view.lapsLed.map((l, i, all) => (
-						<Row
-							key={l.driver.id}
-							title={l.driver.name}
-							subtitle={`Laps ${spanText(l.spans)}`}
-							trailing={
-								<Text variant="label" className="tabular-nums">
-									{l.laps}
-								</Text>
-							}
-							onPress={() => open(href.driver(l.driver.id))}
-							last={i === all.length - 1}
-						/>
-					))}
-				</Section>
-			) : null}
 			{view.notes?.neutralised.length ? (
 				<Section title="Safety cars and red flags">
 					{view.notes.neutralised.map(([type, from, to], i, all) => (
@@ -288,7 +272,13 @@ export function RaceScreen() {
 					next={view.next ? { caption: "Next race", label: raceLabel(view.next, view.race.year), onPress: () => open(href.race(view.next!)) } : null}
 				/>
 
-				{!view.completed ? (
+				{view.schedule.length ? (
+					<Section title="Weekend schedule (UTC)">
+						{view.schedule.map(([session, date, time], i) => (
+							<Row key={session} title={session} subtitle={fmtDate(date)} trailing={<Text>{time ?? "TBC"}</Text>} last={i === view.schedule.length - 1} />
+						))}
+					</Section>
+				) : !view.completed ? (
 					<EmptyState title="Not run yet" body={`The ${view.grandPrix.name} is on ${fmtDate(view.race.date)}. Results appear here after the race.`} />
 				) : (
 					<View className="mt-6">
@@ -305,13 +295,14 @@ export function RaceScreen() {
 						) : null}
 						{current === "race" ? (
 							<>
-								<ResultsList rows={view.results} fastest={view.fastestLap} />
+								{view.lapsLed?.length ? <LapsLed key={view.raceId} leaders={view.lapsLed} /> : null}
+								<ResultsList rows={view.results} />
 								<RaceContext view={view} />
 							</>
 						) : current === "sprint" ? (
 							<>
 								{facts?.sprint.length ? <FactList facts={facts.sprint} /> : null}
-								<ResultsList rows={view.sprint} fastest={null} />
+								<ResultsList rows={view.sprint} />
 							</>
 						) : current === "qualifying" ? (
 							<Qualifying view={view} />

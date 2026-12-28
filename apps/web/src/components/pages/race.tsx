@@ -32,6 +32,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card"
 import { buttonVariants } from "../ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { LapsLed } from "./leadership";
 import { LapChartPanel, StrategyPanel } from "./race-laps";
 import { FactList } from "../facts";
 import type { RaceFact } from "@pitwall/core/f1/race-facts";
@@ -65,7 +66,7 @@ function FastestLapMark({ lap, sprint }: { lap: RaceView["fastestLap"]; sprint?:
 
 function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastestLap?: RaceView["fastestLap"]; sprint?: boolean }) {
 	return (
-		<TableCard>
+		<TableCard tableClassName="max-sm:table-fixed max-sm:[&_tr>:first-child]:pl-2 max-sm:[&_tr>:last-child]:pr-2!">
 			<TableHeader>
 				<TableRow>
 					<TableHead className="w-12 sm:w-16">Pos</TableHead>
@@ -75,7 +76,7 @@ function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastest
 					<TableHead className="hidden text-right sm:table-cell">Laps</TableHead>
 					<TableHead className="hidden sm:table-cell">Time / Retired</TableHead>
 					<TableHead className="hidden text-right sm:table-cell">Grid</TableHead>
-					<TableHead className="text-right">
+					<TableHead className="text-right max-sm:w-23">
 						<span className="sm:hidden">Pts / time</span>
 						<span className="hidden sm:inline">Pts</span>
 					</TableHead>
@@ -85,7 +86,7 @@ function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastest
 				{rows.map((r, i) => (
 					<TableRow key={r.driver.id + i}>
 						<TableCell className="whitespace-nowrap">
-							<Pos text={r.position} />
+							<Pos text={r.position} className="max-sm:px-0" />
 							<span className="max-sm:hidden">
 								<RealDiff real={r.realPosition !== r.position ? r.realPosition : null} />
 							</span>
@@ -93,7 +94,7 @@ function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastest
 						<TableCell className="text-muted-foreground hidden tabular-nums sm:table-cell">{r.number}</TableCell>
 						<TableCell>
 							<span className="inline-flex max-w-full items-center gap-1.5">
-								<DriverLink driver={r.driver} className="font-medium" />
+								<DriverLink driver={r.driver} className="font-medium max-sm:gap-1.5 max-sm:wrap-anywhere max-[22.5rem]:[&>.fi]:hidden!" />
 								{r.fastestLap && (
 									<span className="max-sm:hidden">
 										<FastestLapMark lap={!sprint && fastestLap?.driver.id === r.driver.id ? fastestLap : null} sprint={sprint} />
@@ -105,7 +106,7 @@ function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastest
 								{r.realPosition != null && r.realPosition !== r.position && r.realPosition !== "–" && (
 									<span className="text-universe shrink-0 whitespace-nowrap">real {r.realPosition} ·</span>
 								)}
-								<span className="min-w-0 truncate">
+								<span className="min-w-0 wrap-anywhere">
 									<TeamLink team={r.team} />
 									{r.engine && r.engine.name !== r.team.name && <> · {r.engine.name}</>}
 								</span>
@@ -120,7 +121,7 @@ function ResultsTable({ rows, fastestLap, sprint }: { rows: ResultRow[]; fastest
 						<TableCell className="hidden text-right tabular-nums sm:table-cell">{r.grid ?? "–"}</TableCell>
 						<TableCell className="text-right font-semibold tabular-nums">
 							{r.points ? num(r.points) : ""}
-							<div className="text-muted-foreground text-[11px] font-normal sm:hidden">{r.timeOrStatus}</div>
+							<div className="text-muted-foreground text-[11px] font-normal wrap-anywhere sm:hidden">{r.timeOrStatus}</div>
 						</TableCell>
 					</TableRow>
 				))}
@@ -182,29 +183,6 @@ function QualifyingTable({ view }: { view: RaceView }) {
 
 const gridOf = (rows: ResultRow[]) => Object.fromEntries(rows.filter((r) => r.grid != null && r.grid > 0).map((r) => [r.driver.id, r.grid!]));
 const finishOf = (rows: ResultRow[]) => Object.fromEntries(rows.map((r) => [r.driver.id, r.position]));
-const spanText = (spans: [number, number][]) => spans.map(([a, b]) => (a === b ? String(a) : `${a}–${b}`)).join(", ");
-
-/** Who led which laps (sidebar). */
-function LapsLed({ view }: { view: RaceView }) {
-	if (!view.lapsLed?.length) return null;
-	return (
-		<Section title="Laps led">
-			<TableCard>
-				<TableBody>
-					{view.lapsLed.map((l) => (
-						<TableRow key={l.driver.id}>
-							<TableCell className="whitespace-normal">
-								<DriverLink driver={l.driver} className="font-medium" />
-								<div className="text-muted-foreground mt-0.5 text-xs tabular-nums">Laps {spanText(l.spans)}</div>
-							</TableCell>
-							<TableCell className="text-right align-top font-semibold tabular-nums">{l.laps}</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</TableCard>
-		</Section>
-	);
-}
 
 /** Safety cars, virtual safety cars and red flags, from the race notes. */
 function Neutralised({ view }: { view: RaceView }) {
@@ -232,8 +210,8 @@ function Neutralised({ view }: { view: RaceView }) {
 /** Context for the race result: who led, safety cars, and the championships after the round. */
 function RaceSidebar({ view }: { view: RaceView }) {
 	return (
-		<div className="space-y-8">
-			<LapsLed view={view} />
+		<div className="max-sm:contents sm:space-y-8">
+			{!!view.lapsLed?.length && <LapsLed key={view.raceId} leaders={view.lapsLed} />}
 			<Neutralised view={view} />
 			<Section title="Drivers after this round">
 				<TableCard>
@@ -431,7 +409,26 @@ export function RacePage({
 				</Section>
 			)}
 
-			{!view.completed ? (
+			{view.schedule.length ? (
+				<TableCard>
+					<TableHeader>
+						<TableRow>
+							<TableHead>Session</TableHead>
+							<TableHead>Date</TableHead>
+							<TableHead>Start (UTC)</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{view.schedule.map(([session, date, time]) => (
+							<TableRow key={session}>
+								<TableCell>{session}</TableCell>
+								<TableCell><DateLink date={date} /></TableCell>
+								<TableCell className="tabular-nums">{time ?? "TBC"}</TableCell>
+							</TableRow>
+						))}
+					</TableBody>
+				</TableCard>
+			) : !view.completed ? (
 				<p className="text-muted-foreground text-sm">This race hasn&apos;t been run yet.</p>
 			) : (
 				<Tabs defaultValue="race" className="min-w-0 gap-4">
@@ -453,7 +450,7 @@ export function RacePage({
 						{strategy && <TabsTrigger value="strategy">Strategy</TabsTrigger>}
 					</TabsList>
 					<TabsContent value="race">
-						<div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,1fr)_340px] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_380px]">
+						<div className="grid grid-cols-1 items-start gap-8 sm:gap-12 xl:grid-cols-[minmax(0,1fr)_340px] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_380px]">
 							<ResultsTable rows={view.results} fastestLap={view.fastestLap} />
 							<RaceSidebar view={view} />
 						</div>

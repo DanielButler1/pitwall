@@ -187,13 +187,13 @@ function AboutSection() {
 			<Row icon={Globe} title="Pitwall on the web" subtitle={ORIGIN.replace(/^https?:\/\//, "")} trailing={<Icon icon={ExternalLink} tone="muted" size={16} />} chevron={false} onPress={() => browse(ORIGIN)} />
 			<Row icon={Database} title="F1DB" subtitle={`Seasons, results and standings${meta.release ? ` (${meta.release.tag})` : ""}, CC BY 4.0`} trailing={<Icon icon={ExternalLink} tone="muted" size={16} />} chevron={false} onPress={() => browse(F1DB)} />
 			{jolpica ? (
-				<Row icon={Database} title="Jolpica F1" subtitle="Lap charts, laps led and pit stops (free non-commercial data dump)" trailing={<Icon icon={ExternalLink} tone="muted" size={16} />} chevron={false} onPress={() => browse(JOLPICA)} />
+				<Row icon={Database} title="Jolpica F1" subtitle="Lap charts (free non-commercial data dump)" trailing={<Icon icon={ExternalLink} tone="muted" size={16} />} chevron={false} onPress={() => browse(JOLPICA)} />
 			) : null}
 			<Row icon={Scale} title="PolyForm Noncommercial licence" subtitle="Free to use, change and share for non-commercial purposes" trailing={<Icon icon={ExternalLink} tone="muted" size={16} />} chevron={false} onPress={() => browse(LICENCE)} last />
 			<Text variant="caption" className="px-4 pt-4 leading-5">
 				Data: F1DB{meta.release ? ` ${meta.release.tag}` : ""} (CC BY 4.0), seasons {meta.firstYear}–{meta.lastCompletedYear}.
 				{jolpica
-					? ` Lap charts, laps led and pit stops: Jolpica F1 (free non-commercial data dump${jolpica.dumpDate ? ` of ${fmtDate(jolpica.dumpDate)}` : ""}, laps since ${jolpica.lapsFrom}${jolpica.pitStopsFrom ? `, pit stops since ${jolpica.pitStopsFrom}` : ""}).`
+					? ` Lap charts: Jolpica F1 (free non-commercial data dump${jolpica.dumpDate ? ` of ${fmtDate(jolpica.dumpDate)}` : ""}, laps since ${jolpica.lapsFrom}).`
 					: ""}{" "}
 				Not affiliated with Formula 1.
 			</Text>

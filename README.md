@@ -6,7 +6,7 @@ Browse every season, race, driver, constructor, circuit and record, then change 
 
 ## What's in it
 
-- **History**: seasons with round-by-round championship charts, race results with lap charts and pit stops (from 1996), driver and constructor profiles with team-mate head-to-heads, circuits, Grands Prix, engines, tyres and nations.
+- **History**: seasons with round-by-round championship charts, race results with lap charts from 1996 and pit stops from 1994, driver and constructor profiles with team-mate head-to-heads, circuits, Grands Prix, engines, tyres and nations.
 - **Records**: around 580 record categories, each with its chronology.
 - **Diary**: what happened on every day of the year: races, birthdays, debuts, first wins and titles decided.
 - **Tools**: compare up to four careers side by side, re-score every championship under any points system (or one you design), and see which milestones and records the current grid is closing in on.
@@ -44,8 +44,8 @@ The first `pnpm dev` downloads the pinned data sources (about 20 MB) and builds 
 
 ## Data
 
-- **[F1DB](https://github.com/f1db/f1db)** (CC BY 4.0) is the main source: every season, race, result, standing, driver, constructor, engine and circuit.
-- **[Jolpica F1](https://github.com/jolpica/jolpica-f1)** adds lap-by-lap positions and times since 1996, laps led, sprint laps and pit stops. Its free dump runs about 14 days behind and is for non-commercial use, credited to Jolpica.
+- **[F1DB](https://github.com/f1db/f1db)** (CC BY 4.0) is the main source: every season, race, result, standing, driver, constructor, engine and circuit. It also supplies lap leaders since 1950, sprint fastest laps and pit stops.
+- **[Jolpica F1](https://github.com/jolpica/jolpica-f1)** adds lap-by-lap positions and times for races since 1996 and sprints where available. Its free dump runs about 14 days behind and is for non-commercial use, credited to Jolpica.
 
 No data is stored in this repository. `apps/web/data/sources.json` pins the versions, builds download them, and a twice-daily GitHub Action ([`data-update.yml`](.github/workflows/data-update.yml)) moves the pins forward when a new F1DB release (usually the day after a Grand Prix) or Jolpica dump appears. That commit is what redeploys the site.
 
