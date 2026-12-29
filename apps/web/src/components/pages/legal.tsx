@@ -1,5 +1,4 @@
-// /privacy and /terms. Plain words, kept true to what the code does: no accounts, analytics or cookies on the
-// website; browser storage only; the Android app's ads (AdMob) and "Remove ads" purchase (Google Play, RevenueCat).
+// Website analytics are optional and independent of Android advertising choices.
 // Update UPDATED and the text together whenever any of that changes.
 
 import Link from "@/lib/navigation";
@@ -27,7 +26,7 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
 function Doc({ title, intro, children }: { title: string; intro: React.ReactNode; children: React.ReactNode }) {
 	return (
 		<Page>
-			<PageHeader eyebrow={`Last updated ${UPDATED}`} title={title}>
+			<PageHeader eyebrow={`Last updated ${title === "Privacy policy" ? "29 December 2026" : UPDATED}`} title={title}>
 				{intro}
 			</PageHeader>
 			<div className="text-muted-foreground max-w-3xl space-y-8 leading-relaxed [&_h2]:text-foreground [&_h2]:text-lg [&_h2]:font-semibold [&_li]:pl-1 [&_section]:space-y-3 [&_strong]:text-foreground [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5">
@@ -41,7 +40,7 @@ export function PrivacyPage() {
 	return (
 		<Doc
 			title="Privacy policy"
-			intro="Pitwall doesn't have accounts, analytics or tracking cookies, and almost everything you do stays on your own device. This page explains the little that doesn't."
+			intro="You can use Pitwall without an account. Website analytics are off unless you choose to allow them."
 		>
 			<section>
 				<h2>Who we are</h2>
@@ -55,8 +54,20 @@ export function PrivacyPage() {
 				<h2>The website</h2>
 				<ul>
 					<li>
-						<strong>No accounts, analytics, advertising or tracking cookies.</strong> You never sign in or give us your name or email to use the
+						<strong>No website accounts or advertising.</strong> You never sign in or give us your name or email to use the
 						site.
+					</li>
+					<li>
+						<strong>Optional website analytics.</strong> If you allow analytics in the footer, Google Analytics helps us see which
+						public sections people visit. Google receives a section name, browser and device information, cookie identifiers
+						and your IP address when you connect. We disable advertising features. We do not send game results, searches,
+						fantasy teams or shared universe links as analytics events.
+					</li>
+					<li>
+						<strong>Your choice.</strong> We remember your choice in this browser until you change it or clear site data.
+						Analytics cookies last up to 90 days. Choose Analytics cookies in the footer and select Decline to stop future
+						collection and remove these cookies. Previous reports remain. This setting does not change Android ad preferences.
+						See <Ext href="https://policies.google.com/technologies/partner-sites">how Google uses data</Ext>.
 					</li>
 					<li>
 						<strong>Hosting logs.</strong> The site is hosted by Cloudflare. Like any web host, it records basic details of each request so it
@@ -111,7 +122,7 @@ export function PrivacyPage() {
 				<h2>Why we can use it</h2>
 				<p>
 					Under UK data protection law, we rely on our legitimate interest in running a secure, working service for hosting logs; on your consent
-					for personalised ads; and on our contract with you for the ad-free purchase.
+					for optional website analytics and personalised ads; and on our contract with you for the ad-free purchase.
 				</p>
 			</section>
 
@@ -119,7 +130,7 @@ export function PrivacyPage() {
 				<h2>Who else receives it</h2>
 				<ul>
 					<li>Cloudflare, our host.</li>
-					<li>Google, for ads in the Android app and for Google Play purchases.</li>
+					<li>Google, for optional website analytics, ads in the Android app and for Google Play purchases.</li>
 					<li>RevenueCat, which manages the ad-free purchase.</li>
 				</ul>
 				<p>

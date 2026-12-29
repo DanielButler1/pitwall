@@ -7,7 +7,7 @@ export const Route = createFileRoute("/privacy/")({
 	head: ({ match }) =>
 		pageHead(match.pathname.replace(/\/$/, ""), {
 			title: "Privacy policy",
-			description: "What Pitwall's website, AI server and Android app collect: no accounts, analytics or tracking cookies.",
+			description: "What Pitwall's website, AI server and Android app collect and how to manage optional analytics cookies.",
 		}),
 	component: Page,
 });

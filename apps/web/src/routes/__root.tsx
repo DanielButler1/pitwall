@@ -1,3 +1,4 @@
+import { AnalyticsChoice } from "@/components/analytics-choice";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import css from "@/app/globals.css?url";
@@ -82,6 +83,7 @@ function Layout() {
 				<Link className="underline" href="/terms">
 					Terms
 				</Link>
+				<AnalyticsChoice />
 			</footer>
 		</ThemeProvider>
 	);
